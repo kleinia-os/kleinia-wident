@@ -3,18 +3,23 @@
 //!
 //! The database is asked through the `rpm` program, which makes this the
 //! one source that starts a process. One process answers many paths at
-//! once: for every path it resolves it prints the name of the owning
-//! package on standard output, for every path it does not resolve it
-//! prints a line that names the path on standard error, and it exits with a
-//! non-zero code when at least one path was not resolved.
+//! once, in the order asked, and every line it writes names the path it
+//! answers. A path that a package owns is answered on standard output with
+//! the name of that package. A path that exists but belongs to no package
+//! is answered on standard output with `file <path> is not owned by any
+//! package`. A path that cannot be looked up at all, such as one that does
+//! not exist, is named on standard error as `error: file <path>: <reason>`.
+//! The program exits with the number of paths it did not answer with a
+//! package name, so its exit code alone says nothing about whether the
+//! query worked.
 //!
 //! The two streams are matched against the paths asked, and the answer is
 //! trusted only when the accounting closes: every path is either answered
-//! on standard output or named on standard error, and nothing else was
-//! printed. Anything else — a line that belongs to no path, more answers
-//! than paths, a program that died from a signal or did not finish in time
-//! — is an error, because a file that no package owns and a query that
-//! failed must not look alike.
+//! with a package name or named by one of the two diagnostics, and nothing
+//! else was printed. Anything else — a line that belongs to no path, more
+//! answers than paths, a program that died from a signal or did not finish
+//! in time — is an error, so that a query that failed cannot read as a path
+//! that no package owns.
 //!
 //! The program runs in a process group of its own and with an empty
 //! environment. A program that has not finished when its timeout is up is
@@ -378,12 +383,15 @@ struct Output {
 /// Matches the output of one `rpm` process with the distinct paths it was
 /// asked. `first` locates the batch in the input for errors.
 ///
-/// A line on standard error must name exactly one of the paths asked, as
-/// `file <path>: …`, with or without rpm's `error: ` prefix; that path is
-/// not owned by any package. The lines on standard output must be as many
-/// as the paths not named that way, and each must be a package name:
-/// letters, digits and `.`, `+`, `-`, `_`. The lines are assigned to the
-/// remaining paths in the order of both.
+/// Exactly one line accounts for each path. On standard error a line must
+/// name exactly one of the paths asked, as `file <path>: <reason>`, with or
+/// without rpm's `error: ` prefix; that path cannot be looked up at all, so
+/// it is not owned by any package. On standard output a line is either the
+/// name of the package that owns a path — letters, digits and `.`, `+`,
+/// `-`, `_` — or rpm's `file <path> is not owned by any package`, which
+/// says that the path exists and that no package owns it. Both streams
+/// answer in the order of the paths asked, so the package names belong to
+/// the paths that no diagnostic named, in the order of both.
 fn assign(batch: &[&str], output: &Output, first: usize) -> Result<Vec<Option<String>>, RpmError> {
     let mut unowned = vec![false; batch.len()];
     for (index, line) in lines(&output.stderr).into_iter().enumerate() {
@@ -412,6 +420,19 @@ fn assign(batch: &[&str], output: &Output, first: usize) -> Result<Vec<Option<St
     }
     let mut answered: Vec<&str> = Vec::new();
     for (index, line) in lines(&output.stdout).into_iter().enumerate() {
+        let diagnostic = std::str::from_utf8(line).ok().filter(|text| text.starts_with("file "));
+        if let Some(text) = diagnostic {
+            let named: Vec<usize> = batch
+                .iter()
+                .enumerate()
+                .filter(|(_, path)| not_owned(text, path))
+                .map(|(index, _)| index)
+                .collect();
+            if let &[one] = &named[..] {
+                unowned[one] = true;
+                continue;
+            }
+        }
         match package_name(line) {
             Some(name) => answered.push(name),
             None => return Err(RpmError::BadOwner { line: index + 1, text: excerpt(line) }),
@@ -456,13 +477,24 @@ fn excerpt(line: &[u8]) -> String {
     String::from_utf8_lossy(&line[..line.len().min(160)]).into_owned()
 }
 
-/// Whether a line on standard error is rpm's diagnostic for `path`.
+/// Whether a line on standard error is rpm's diagnostic for `path`: `file
+/// <path>: <reason>`, with or without the `error: ` prefix rpm writes.
 fn names(line: &str, path: &str) -> bool {
     let diagnostic = line.strip_prefix("error: ").unwrap_or(line);
     diagnostic
         .strip_prefix("file ")
         .and_then(|rest| rest.strip_prefix(path))
         .is_some_and(|tail| tail.starts_with(": "))
+}
+
+/// Whether a line on standard output is rpm's diagnostic for `path`: `file
+/// <path> is not owned by any package`. The sentence carries no colon and
+/// no `error: ` prefix, which is what tells it apart from the diagnostic of
+/// standard error and from a package name.
+fn not_owned(line: &str, path: &str) -> bool {
+    line.strip_prefix("file ")
+        .and_then(|rest| rest.strip_prefix(path))
+        .is_some_and(|tail| tail == " is not owned by any package")
 }
 
 /// The line as a package name: letters, digits and `.`, `+`, `-`, `_`, at

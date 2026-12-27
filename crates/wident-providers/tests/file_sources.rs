@@ -5,10 +5,11 @@
 //! Every input is synthetic. Desktop files, Flatpak installation files and
 //! mount tables live below `tests/fixtures/`; everything else is written
 //! into a directory below `/tmp` that the test creates and removes again,
-//! and `rpm` is a `/bin/sh` script that answers like the program. The
-//! tests whose names start with `the_host` read the machine they run on
-//! instead: its desktop files and its mount table. The real `rpm` is asked
-//! only by a test that is ignored, because the build host has no `rpm`.
+//! and `rpm` is a `/bin/sh` script that answers like the program, the shape
+//! of its output taken from below `tests/fixtures/rpm/`. The tests whose
+//! names start with `the_host` read the machine they run on instead: its
+//! desktop files and its mount table. The real `rpm` is asked only by a test
+//! that is ignored, because the build host has no `rpm`.
 
 use std::fs;
 use std::os::unix::ffi::OsStringExt;
@@ -1119,22 +1120,6 @@ const SKIP_OPTIONS: &str = "while [ \"$1\" != -- ] && [ -n \"$1\" ]; do shift; d
 /// Every fake writes `pkg-<basename of the path>` for an owned path.
 const OWNED: &str = "for p in \"$@\"; do printf 'pkg-%s\\n' \"$(basename \"$p\")\"; done\n";
 
-/// Answers like rpm: a package name per owned path, and a line naming the
-/// path for one it cannot resolve, in the old and the new spelling.
-const SOME_UNOWNED: &str = r#"status=0
-for p in "$@"; do
-  case "$p" in
-    */org.example.unowned | */org.example.unowned-extra)
-      printf 'error: file %s: not owned by any package\n' "$p" >&2; status=1 ;;
-    */org.example.missing)
-      printf 'error: file %s: No such file or directory\n' "$p" >&2; status=1 ;;
-    */org.example.old-style) printf 'file %s: not owned by any package\n' "$p" >&2; status=1 ;;
-    *) printf 'pkg-%s\n' "$(basename "$p")" ;;
-  esac
-done
-exit $status
-"#;
-
 /// Records what it was asked: its arguments, its environment and the
 /// number of paths of every run.
 const LOGGER: &str = r#"dir=$(dirname "$0")
@@ -1167,6 +1152,18 @@ fn program<S: AsRef<str>>(scratch: &Scratch, name: &str, body: S) -> PathBuf {
 /// answer.
 fn lookup_of(scratch: &Scratch, name: &str, body: impl AsRef<str>) -> RpmLookup {
     RpmLookup::new(program(scratch, name, body), Duration::from_secs(5))
+}
+
+/// A lookup that asks a copy of the script at a path below
+/// `tests/fixtures/`. A script there replays what the real `rpm` writes for
+/// one shape of answer, so that the recorded output of the program lives in
+/// the repository instead of in a string literal.
+fn fixture_lookup(scratch: &Scratch, name: &str, relative: &str) -> RpmLookup {
+    let path = scratch.path().join(name);
+    fs::copy(fixture(relative), &path).expect("the fixture script is copied");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+        .expect("the fixture script is executable");
+    RpmLookup::new(path, Duration::from_secs(5))
 }
 
 /// What a fake `rpm` wrote into a file of the scratch directory.
@@ -1239,10 +1236,8 @@ fn every_path_owned_answers_the_package() {
 fn unowned_and_missing_paths_answer_none_in_the_order_asked() {
     let _turn = one_at_a_time();
     let scratch = Scratch::new("rpm-some-unowned");
-    let lookup = lookup_of(&scratch, "rpm", format!("{SKIP_OPTIONS}{SOME_UNOWNED}"));
-    let names = [
-        "tool-a", "unowned", "tool-b", "missing", "unowned-extra", "old-style", "tool-c",
-    ];
+    let lookup = fixture_lookup(&scratch, "rpm", "rpm/answer.sh");
+    let names = ["tool-a", "unowned", "tool-b", "missing", "tool-c"];
     assert_eq!(
         lookup.owners_of(&paths(&names)).expect("the answers"),
         vec![
@@ -1250,11 +1245,22 @@ fn unowned_and_missing_paths_answer_none_in_the_order_asked() {
             None,
             Some("pkg-org.example.tool-b".to_owned()),
             None,
-            None,
-            None,
             Some("pkg-org.example.tool-c".to_owned()),
         ]
     );
+}
+
+#[test]
+fn a_lone_unowned_path_and_a_lone_missing_path_answer_none() {
+    let _turn = one_at_a_time();
+    let scratch = Scratch::new("rpm-lone-unowned");
+    let lookup = fixture_lookup(&scratch, "rpm", "rpm/answer.sh");
+
+    // The unowned sentence alone on standard output, which is what rpm
+    // writes when no path of the batch is owned.
+    assert_eq!(lookup.owners_of(&paths(&["unowned"])).expect("the answer"), vec![None]);
+    // The diagnostic alone on standard error, for a path that is not there.
+    assert_eq!(lookup.owners_of(&paths(&["missing"])).expect("the answer"), vec![None]);
 }
 
 #[test]
@@ -1280,15 +1286,27 @@ fn output_that_does_not_account_for_the_paths_is_an_error() {
         "{error}"
     );
 
-    // A path answered on both streams.
+    // A path answered on standard output and named on standard error.
     let body = format!(
         "{SKIP_OPTIONS}printf 'pkg-a\\npkg-b\\n'\n\
-         printf 'error: file %s: not owned by any package\\n' \"$1\" >&2\n"
+         printf 'error: file %s: No such file or directory\\n' \"$1\" >&2\n"
     );
     let lookup = lookup_of(&scratch, "both-sides", body);
     let error = lookup.owners_of(&paths(&names)).expect_err("answered and failed");
     assert!(
         matches!(error, RpmError::Count { first: 0, asked: 2, answered: 2, unowned: 1 }),
+        "{error}"
+    );
+
+    // A path answered with a package name and with the unowned sentence.
+    let body = format!(
+        "{SKIP_OPTIONS}printf 'pkg-a\\n'\n\
+         printf 'file %s is not owned by any package\\n' \"$1\"\n"
+    );
+    let lookup = lookup_of(&scratch, "owned-and-unowned", body);
+    let error = lookup.owners_of(&paths(&names[..1])).expect_err("answered twice");
+    assert!(
+        matches!(error, RpmError::Count { first: 0, asked: 1, answered: 1, unowned: 1 }),
         "{error}"
     );
 }
@@ -1328,6 +1346,16 @@ fn a_line_on_stdout_that_is_no_package_name_is_an_error() {
     let lookup = lookup_of(&scratch, "cut", format!("{SKIP_OPTIONS}printf 'pkg-x'\n"));
     let error = lookup.owners_of(&paths(&["tool-a"])).expect_err("no final line break");
     assert!(matches!(error, RpmError::Unterminated), "{error}");
+
+    // The unowned sentence about a path that was not asked, which is not an
+    // answer to the question.
+    let other = "file /usr/bin/org.example.other is not owned by any package";
+    let lookup = lookup_of(&scratch, "other", format!("{SKIP_OPTIONS}printf '{other}\\n'\n"));
+    let error = lookup.owners_of(&paths(&["tool-a"])).expect_err("a path that was not asked");
+    assert!(
+        matches!(&error, RpmError::BadOwner { line: 1, text } if text == other),
+        "{error}"
+    );
 }
 
 #[test]
