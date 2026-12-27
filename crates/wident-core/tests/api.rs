@@ -234,7 +234,11 @@ fn replacing_the_rules_keeps_the_subjects_and_announces_the_system_once() {
     assert_eq!(driver.engine.counts().tasks, 1);
     let kept = driver.profile(SESSION);
     assert_eq!(key_values(&kept), key_values(&before));
-    assert_eq!(driver.engine.next_deadline_us(), None, "a sleeping subject has no timer to re-arm");
+    assert_eq!(
+        driver.engine.next_deadline_us(),
+        Some(5000 * MS),
+        "the sleeping subject is woken when what the new rules propose falls due"
+    );
 
     // The state reports the rule set in effect.
     let state = driver.state(2000);

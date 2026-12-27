@@ -427,6 +427,14 @@ impl Timers {
         self.map.keys().next().map(|key| key.0)
     }
 
+    /// Deadline of the subject's timer, when one is still waiting in the
+    /// table. The key a subject carries outlives its timer: whoever cancels
+    /// one is not always the owner that clears the field, so the table is
+    /// what says whether a timer is still there to be replaced.
+    fn deadline_of(&self, subject: &Subject) -> Option<u64> {
+        subject.timer.filter(|key| self.map.contains_key(key)).map(|key| key.0)
+    }
+
     /// Removes and returns the timer due at `now_us`, if any.
     fn pop_due(&mut self, now_us: u64) -> Option<Timer> {
         let ((deadline, _), _) = self.map.first_key_value()?;
@@ -1486,6 +1494,13 @@ impl Inner {
     }
 
     /// Replaces the rule set and re-evaluates every subject.
+    ///
+    /// A rule that named a value and is gone leaves each lane holding the
+    /// value it had until the quiet period of the new rule set is over, the
+    /// same way a name rule that stops matching does during a re-evaluation.
+    /// No further event may arrive before that, so a subject the
+    /// re-evaluation left with a waiting proposal is put back on a timer:
+    /// nothing else would ask for it again, and the value would never leave.
     pub(crate) fn replace_rules(&mut self, rules: &RuleSet, now_us: u64) -> Vec<Output> {
         self.clock(now_us);
         self.tick += 1;
@@ -1494,11 +1509,59 @@ impl Inner {
         for id in ids {
             self.evaluate(rules, &id, &mut out);
         }
+        self.arm_pending(rules);
         self.refresh_system(rules, &mut out);
         if out.last() != Some(&Output::SystemChanged) {
             out.push(Output::SystemChanged);
         }
         out
+    }
+
+    /// Arms the timer of every subject the re-evaluation left with a waiting
+    /// proposal, at the moment that proposal becomes publishable.
+    ///
+    /// A subject with an armed timer is asked again by it, but not
+    /// necessarily before the proposal is due: the timer takes the earlier of
+    /// the two deadlines. A sleeping subject has no timer and would only be
+    /// woken by an outside event, so the timer comes with the wake that makes
+    /// it legal. An aggregate is never sampled and is re-judged when its
+    /// descendants change; it is left alone.
+    fn arm_pending(&mut self, rules: &RuleSet) {
+        let timing = *rules.timing();
+        let policy = Policy {
+            quiet_us: us(timing.quiet_ms),
+            cooldown_us: us(timing.cooldown_ms),
+        };
+        let ids: Vec<String> = self.registry.subjects.keys().cloned().collect();
+        for id in ids {
+            let Some(subject) = self.registry.subjects.get_mut(&id) else {
+                continue;
+            };
+            if subject.aggregate {
+                continue;
+            }
+            let deadline = [
+                subject.lanes.cpu.pending_deadline_us(policy),
+                subject.lanes.io.pending_deadline_us(policy),
+                subject.lanes.mem.pending_deadline_us(policy),
+                subject.lanes.scenario.pending_deadline_us(policy),
+            ]
+            .into_iter()
+            .flatten()
+            .min();
+            let Some(deadline) = deadline else {
+                continue;
+            };
+            if subject.cadence == Cadence::Asleep {
+                subject.cadence = Cadence::Ramp;
+                subject.interval_ms = timing.new_unit_step_ms;
+                subject.idle_streak = 0;
+            }
+            // Arming moves the deadline only when the timer already waiting
+            // would ask later than the proposal is due.
+            let deadline = self.timers.deadline_of(subject).map_or(deadline, |at| at.min(deadline));
+            Self::arm(subject, &mut self.timers, self.now, deadline);
+        }
     }
 
     /// Fires the timers due at `now_us`, in deadline order, at most

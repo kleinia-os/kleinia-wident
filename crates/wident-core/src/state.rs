@@ -147,6 +147,30 @@ impl<T> Lane<T> {
     pub fn is_pending(&self) -> bool {
         self.pending.is_some()
     }
+
+    /// The moment at which the waiting proposal becomes publishable if it
+    /// keeps being proposed unchanged under `policy`; `None` while no
+    /// proposal waits.
+    ///
+    /// A lane with a waiting proposal always has a published value behind
+    /// it: a proposal that owes no wait is published at once.
+    pub fn pending_deadline_us(&self, policy: Policy) -> Option<u64> {
+        let (_, since) = self.pending.as_ref()?;
+        Some(since.saturating_add(self.hold_us(*since, policy)))
+    }
+
+    /// How long a proposal that first appeared at `since_us` has to be
+    /// proposed unchanged: the quiet period, or the rest of the cooldown of
+    /// the published value, whichever is longer.
+    fn hold_us(&self, since_us: u64, policy: Policy) -> u64 {
+        let published_since = self
+            .published
+            .as_ref()
+            .map_or(since_us, |published| published.since);
+        policy
+            .quiet_us
+            .max(published_since.saturating_add(policy.cooldown_us).saturating_sub(since_us))
+    }
 }
 
 impl<T: Urgency + Clone> Lane<T> {
@@ -171,11 +195,10 @@ impl<T: Urgency + Clone> Lane<T> {
 
         // A waited proposal always replaces a published value: the wait is
         // zero whenever nothing is published.
-        let Some(published) = self.published.as_ref() else {
+        if self.published.is_none() {
             self.publish(now_us, proposal);
             return true;
-        };
-        let published_since = published.since;
+        }
 
         // The same candidate keeps its start; a different one starts over.
         let since = match &self.pending {
@@ -187,9 +210,7 @@ impl<T: Urgency + Clone> Lane<T> {
         // The wait is measured from the candidate's start and never shrinks
         // afterwards: a candidate may not leave the cooldown early just
         // because it has been waiting for long.
-        let held = policy
-            .quiet_us
-            .max(published_since.saturating_add(policy.cooldown_us).saturating_sub(since));
+        let held = self.hold_us(since, policy);
         if now_us.saturating_sub(since) >= held {
             self.publish(now_us, proposal);
             return true;
