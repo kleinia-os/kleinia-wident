@@ -192,6 +192,14 @@ mod tests {
         let poller = Poller::new().expect("epoll");
         let (read_end, write_end) = std::os::unix::net::UnixStream::pair().expect("pair");
         poller.add(read_end.as_fd(), KEY, WRITE).expect("add");
+        // The other end is shut down rather than dropped: the test binary
+        // runs other tests beside this one, some of which fork, and a fork
+        // copies every open descriptor into the child. While such a child
+        // holds the other end, closing it here would not end the socket and
+        // epoll would report it writable with no hang-up. Shutting the
+        // socket down acts on the socket itself, so it ends the connection
+        // whatever else holds a copy of the descriptor.
+        write_end.shutdown(std::net::Shutdown::Both).expect("shutdown");
         drop(write_end);
         let mut seen = Vec::new();
         poller.wait(Some(Duration::from_millis(50)), &mut seen).expect("wait");
