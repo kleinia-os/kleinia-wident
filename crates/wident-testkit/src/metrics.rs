@@ -28,7 +28,7 @@ use std::fmt;
 use serde::Serialize;
 use wident_model::{Attention, CpuNeed, IoNeed, MemNeed, Profile};
 
-use crate::labels::{IdentityTruth, Labels, Origin, Truth};
+use crate::labels::{IdentityTruth, Interval, Labels, Origin, Truth};
 
 /// The part of a profile the figures are computed from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +66,37 @@ impl Published {
         }
     }
 
+    /// What a subject nothing was published for publishes: every lane
+    /// unknown. The daemon answers for a subject it has no profile of
+    /// exactly this way, so an interval that asserts abstention meets it.
+    pub fn nothing() -> Self {
+        Self {
+            launch: None,
+            desktop_id: None,
+            flatpak_id: None,
+            attention: Attention::Unknown,
+            cpu: None,
+            io: None,
+            mem: None,
+            scenario: None,
+        }
+    }
+
+    /// Whether this is what every lane `interval` labels says: the launch
+    /// class, the desktop-entry id and the flatpak id of the identity, the
+    /// attention, the three axes and the scenario. Lanes the interval does
+    /// not label never speak against it.
+    pub fn meets(&self, interval: &Interval) -> bool {
+        interval.identity.launch.accepts(self.launch.as_ref())
+            && interval.identity.desktop_id.accepts(self.desktop_id.as_ref())
+            && interval.identity.flatpak_id.accepts(self.flatpak_id.as_ref())
+            && interval.attention.accepts(self.attention().as_ref())
+            && interval.cpu.accepts(self.cpu.as_ref())
+            && interval.io.accepts(self.io.as_ref())
+            && interval.mem.accepts(self.mem.as_ref())
+            && interval.scenario.accepts(self.scenario.as_ref())
+    }
+
     fn attention(&self) -> Option<Attention> {
         (self.attention != Attention::Unknown).then_some(self.attention)
     }
@@ -93,7 +124,7 @@ impl SubjectTimeline {
 
     /// The moments inside `(from, to)` at which what was published
     /// changed: a state began, or the subject was taken away.
-    fn changes(&self, from: u64, to: u64) -> impl Iterator<Item = u64> + '_ {
+    pub fn changes(&self, from: u64, to: u64) -> impl Iterator<Item = u64> + '_ {
         self.states.iter().map(|(since, _)| *since).filter(move |since| *since > from && *since < to)
     }
 }
@@ -901,6 +932,26 @@ mod tests {
         let verdict = |name: &str| metrics.verdicts.iter().find(|verdict| verdict.name == name).expect(name);
         assert!(verdict("behaviour latency").passed, "{}", verdict("behaviour latency").detail);
         assert!(metrics.passed(), "{metrics}");
+    }
+
+    #[test]
+    fn a_published_state_meets_the_lanes_an_interval_labels() {
+        let labelled = labels(
+            r#"{"schema":1,"trace":"t","labels":[{"unit":"a","from_ms":0,"to_ms":1000,
+                "identity":{"launch":"user-app"},"attention":"unknown","cpu":"interactive","scenario":"unknown"}]}"#,
+        );
+        let interval = &labelled.labels[0];
+        let mut published = state(Launch::UserApp, CpuNeed::Interactive, None);
+        assert!(published.meets(interval), "the io and mem lanes are not labelled and never speak against it");
+        published.cpu = Some(CpuNeed::Idle);
+        assert!(!published.meets(interval));
+        assert!(!Published::nothing().meets(interval), "nothing published has no launch class");
+        let quiet = labels(
+            r#"{"schema":1,"trace":"t","labels":[{"unit":"a","from_ms":0,"to_ms":1000,
+                "identity":{"launch":"unknown"},"attention":"unknown","cpu":"unknown","scenario":"unknown"}]}"#,
+        );
+        assert!(Published::nothing().meets(&quiet.labels[0]), "an abstention is met by nothing published");
+        assert!(!Published::nothing().meets(interval));
     }
 
     #[test]

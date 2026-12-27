@@ -185,6 +185,20 @@ impl Interval {
         self.origin.unwrap_or(Origin::Behavior)
     }
 
+    /// Whether any lane asserts a value, as opposed to `unknown` or nothing
+    /// at all. Only such an interval holds a conclusion that has to stay
+    /// put; an interval that asserts abstention cannot drift away from it.
+    pub fn asserts_value(&self) -> bool {
+        self.identity.launch.value().is_some()
+            || self.identity.desktop_id.value().is_some()
+            || self.identity.flatpak_id.value().is_some()
+            || self.attention.value().is_some()
+            || self.cpu.value().is_some()
+            || self.io.value().is_some()
+            || self.mem.value().is_some()
+            || self.scenario.value().is_some()
+    }
+
     /// Whether any lane is labelled at all.
     pub fn is_empty(&self) -> bool {
         self.identity == IdentityTruth::default()
@@ -314,6 +328,14 @@ mod tests {
         assert_eq!(interval.scenario, Truth::Unknown, "an empty scenario asserts that there is none");
         assert_eq!(interval.scenario_origin(), Origin::Name);
         assert_eq!((interval.from_us(), interval.to_us()), (0, 1_000_000));
+        assert!(interval.asserts_value(), "a lane with a value is a conclusion");
+        let quiet = load(
+            r#"{"schema":1,"trace":"a.jsonl","labels":[
+                {"unit":"u","from_ms":0,"to_ms":1000,"cpu":"unknown","scenario":"unknown","attention":"unknown"}
+            ]}"#,
+        )
+        .expect("valid");
+        assert!(!quiet.labels[0].asserts_value(), "abstaining everywhere asserts no value to hold on to");
     }
 
     #[test]
