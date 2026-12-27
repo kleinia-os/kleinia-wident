@@ -75,6 +75,23 @@ const INSPECT_RETRY_US: u64 = 1_000_000;
 /// triggers are armed.
 const RESOURCES: [Resource; 3] = [Resource::Cpu, Resource::Memory, Resource::Io];
 
+/// The least delay a timer is given, in microseconds from the moment it
+/// is armed. The clock is monotonic, but two moments may share one
+/// microsecond stamp, and a timer armed for the moment it is armed is due
+/// again in the very `due_timers` call that fired it — one that re-arms
+/// itself on firing, a sample of a rule pack without a heartbeat say,
+/// would keep that call going round for good. A millisecond is far below
+/// every interval the timing declares and far above the step two stamps
+/// need to differ.
+const MIN_ARM_DELAY_US: u64 = 1_000;
+
+/// The most timers one `due_timers` call fires. Hundreds of units may
+/// appear within one moment and fall due together; firing them all in one
+/// call would hold the loop that called it for the whole of their work.
+/// The rest stay due, and the next call — of the same turn or of the
+/// driver's next one — fires them.
+const DUE_TIMER_FIRES_CAP: usize = 512;
+
 /// Milliseconds to microseconds.
 fn us(milliseconds: u64) -> u64 {
     milliseconds.saturating_mul(1000)
@@ -368,10 +385,13 @@ impl Timers {
         self.map.pop_first().map(|(_, timer)| timer)
     }
 
-    /// Arms the subject's only timer, replacing the one it had.
-    fn arm_subject(&mut self, subject: &mut Subject, deadline_us: u64) {
+    /// Arms the subject's only timer, replacing the one it had. The
+    /// deadline is never sooner than [`MIN_ARM_DELAY_US`] after `now_us`:
+    /// a timer due at the very moment of its arming would come round again
+    /// in the same call that fired it.
+    fn arm_subject(&mut self, subject: &mut Subject, now_us: u64, deadline_us: u64) {
         self.cancel_subject(subject);
-        let key = (deadline_us, self.next);
+        let key = (deadline_us.max(now_us.saturating_add(MIN_ARM_DELAY_US)), self.next);
         self.next += 1;
         self.map
             .insert(key, Timer::Sample {
@@ -387,10 +407,11 @@ impl Timers {
         }
     }
 
-    /// Arms the timer of the system-wide scenario, replacing the one it had.
-    fn arm_system(&mut self, system: &mut SystemScenario, deadline_us: u64) {
+    /// Arms the timer of the system-wide scenario, replacing the one it
+    /// had, under the same least delay as a subject's timer.
+    fn arm_system(&mut self, system: &mut SystemScenario, now_us: u64, deadline_us: u64) {
         self.cancel_system(system);
-        let key = (deadline_us, self.next);
+        let key = (deadline_us.max(now_us.saturating_add(MIN_ARM_DELAY_US)), self.next);
         self.next += 1;
         self.map.insert(key, Timer::SystemScenario);
         system.timer = Some(key);
@@ -1366,12 +1387,18 @@ impl Inner {
         out
     }
 
-    /// Fires every timer due at `now_us`, in deadline order.
+    /// Fires the timers due at `now_us`, in deadline order, at most
+    /// [`DUE_TIMER_FIRES_CAP`] of them. Whatever is left due stays in the
+    /// table, so a deadline of a fired timer is never in the past when the
+    /// call fired nothing.
     pub(crate) fn due_timers(&mut self, rules: &RuleSet, now_us: u64) -> (usize, Vec<Output>) {
         let now = self.clock(now_us);
         let mut out = Vec::new();
         let mut fired = 0;
-        while let Some(timer) = self.timers.pop_due(now) {
+        while fired < DUE_TIMER_FIRES_CAP {
+            let Some(timer) = self.timers.pop_due(now) else {
+                break;
+            };
             fired += 1;
             match timer {
                 Timer::Sample { subject } => self.sample_due(rules, &subject, &mut out),
@@ -2303,7 +2330,7 @@ impl Inner {
                 if deadline <= now {
                     Self::issue_sample(subject, timers, now, out);
                 } else {
-                    timers.arm_subject(subject, deadline);
+                    timers.arm_subject(subject, now, deadline);
                 }
             }
             None => Self::issue_sample(subject, timers, now, out),
@@ -2322,7 +2349,7 @@ impl Inner {
             unit: subject.unit.clone(),
         }));
         subject.sample_pending = Some(now_us);
-        timers.arm_subject(subject, now_us.saturating_add(us(subject.interval_ms)));
+        timers.arm_subject(subject, now_us, now_us.saturating_add(us(subject.interval_ms)));
     }
 
     /// Decides when the subject is sampled next.
@@ -2384,7 +2411,7 @@ impl Inner {
     /// happens to come next, which may be a second away.
     fn arm(subject: &mut Subject, timers: &mut Timers, now: u64, deadline: u64) {
         let deadline = subject.dwell_due.map_or(deadline, |due| deadline.min(due.max(now)));
-        timers.arm_subject(subject, deadline);
+        timers.arm_subject(subject, now, deadline);
     }
 
     /// A subject's timer fired: ask for the next sample, refresh the DRM
@@ -2657,7 +2684,7 @@ impl Inner {
         let dwell = us(rules.timing().system_dwell_ms);
         let lasted = now.saturating_sub(since);
         if scenario.is_some() && lasted < dwell {
-            self.timers.arm_system(&mut self.system, since.saturating_add(dwell));
+            self.timers.arm_system(&mut self.system, now, since.saturating_add(dwell));
         } else {
             self.timers.cancel_system(&mut self.system);
         }
@@ -2793,24 +2820,47 @@ mod tests {
         let mut subject = blank("a.service", "/system.slice/a.service");
         assert_eq!(timers.earliest(), None);
         assert_eq!(timers.pop_due(1_000), None);
-        timers.arm_subject(&mut subject, 100);
-        timers.arm_subject(&mut subject, 300);
+        timers.arm_subject(&mut subject, 0, 1_100);
+        timers.arm_subject(&mut subject, 0, 1_300);
         assert_eq!(timers.map.len(), 1, "a subject has one timer");
-        assert_eq!(timers.earliest(), Some(300));
-        assert_eq!(timers.pop_due(299), None);
-        assert!(matches!(timers.pop_due(300), Some(Timer::Sample { subject }) if subject == "a.service"));
-        assert_eq!(subject.timer, Some((300, 1)), "the key is kept until the owner clears it");
+        assert_eq!(timers.earliest(), Some(1_300));
+        assert_eq!(timers.pop_due(1_299), None);
+        assert!(matches!(timers.pop_due(1_300), Some(Timer::Sample { subject }) if subject == "a.service"));
+        assert_eq!(subject.timer, Some((1_300, 1)), "the key is kept until the owner clears it");
         timers.cancel_subject(&subject);
         assert_eq!(timers.earliest(), None);
         timers.cancel_subject(&subject);
     }
 
     #[test]
+    fn a_timer_armed_for_now_is_due_a_millisecond_later() {
+        // The clock is monotonic, but two moments may share one microsecond
+        // stamp. A timer due at the moment of its arming would be popped
+        // again by the same call that fired it, and one that re-arms itself
+        // on firing would keep that call going round for good.
+        let mut timers = Timers::default();
+        let mut subject = blank("a.service", "/system.slice/a.service");
+        timers.arm_subject(&mut subject, 5_000, 5_000);
+        assert_eq!(timers.earliest(), Some(6_000));
+        assert_eq!(timers.pop_due(5_999), None);
+        assert!(matches!(timers.pop_due(6_000), Some(Timer::Sample { .. })));
+        // A deadline of its own that lies after the floor is kept.
+        timers.arm_subject(&mut subject, 5_000, 100_000);
+        assert_eq!(timers.earliest(), Some(100_000));
+        // The timer of the system-wide scenario is under the same floor.
+        let mut system = SystemScenario::default();
+        timers.arm_system(&mut system, 8_000, 8_000);
+        assert_eq!(timers.earliest(), Some(9_000));
+        assert_eq!(timers.pop_due(8_999), None);
+        assert_eq!(timers.pop_due(9_000), Some(Timer::SystemScenario));
+    }
+
+    #[test]
     fn the_system_timer_is_the_subject_of_no_subject() {
         let mut timers = Timers::default();
         let mut system = SystemScenario::default();
-        timers.arm_system(&mut system, 5_000);
-        timers.arm_system(&mut system, 9_000);
+        timers.arm_system(&mut system, 0, 5_000);
+        timers.arm_system(&mut system, 0, 9_000);
         assert_eq!(timers.map.len(), 1);
         assert_eq!(timers.earliest(), Some(9_000));
         assert_eq!(timers.pop_due(8_999), None);

@@ -83,6 +83,13 @@ const KEY_SIGNALS: u64 = (1 << 63) | 3;
 const AGENTS_PERIOD_US: u64 = 5_000_000;
 /// How long a package lookup may take before `rpm` is stopped.
 const RPM_TIMEOUT: Duration = Duration::from_secs(10);
+/// How many calls of the core's timer firing one turn of the loop makes at
+/// the most. The core fires a bounded number of timers per call, so one turn
+/// fires at most this many times that number; a burst that is larger leaves
+/// the rest due. Before the next turn the loop polls its descriptors, so a
+/// termination signal is taken in the middle of such a burst and never
+/// later than after this many calls.
+const TIMER_CALLS_PER_TURN: usize = 8;
 
 /// Why the daemon cannot run.
 #[derive(Debug)]
@@ -545,8 +552,8 @@ impl Main {
     fn spin(&mut self) -> Result<(), RuntimeError> {
         let mut events = Vec::new();
         loop {
-            let now = self.shared.clock.now_us();
             self.fire_due_timers()?;
+            let now = self.shared.clock.now_us();
             if self.agents_due(now) {
                 self.worker.submit(Job::ReadAgents);
             }
@@ -569,9 +576,18 @@ impl Main {
         }
     }
 
-    /// Fires every core timer that is due.
+    /// Fires the core timers that are due, in at most
+    /// [`TIMER_CALLS_PER_TURN`] calls of the core. A burst that is larger
+    /// leaves the rest due; the loop's next wait ends at once for them, and
+    /// only after its descriptors were polled — a termination signal among
+    /// them — does the next turn fire on.
     fn fire_due_timers(&mut self) -> Result<(), RuntimeError> {
-        loop {
+        self.fire_due_timers_up_to(TIMER_CALLS_PER_TURN)
+    }
+
+    /// [`Main::fire_due_timers`] with the number of calls of the core given.
+    fn fire_due_timers_up_to(&mut self, calls: usize) -> Result<(), RuntimeError> {
+        for _ in 0..calls {
             let now = self.shared.clock.now_us();
             let due = lock(&self.shared.core.engine).next_deadline_us().is_some_and(|deadline| deadline <= now);
             if !due {
@@ -579,9 +595,11 @@ impl Main {
             }
             let (fired, outputs) = lock(&self.shared.core.engine).due_timers(now);
             if fired == 0 {
-                // `due_timers` fires everything that is due, so a deadline
-                // in the past that survives it is a broken core; waiting
-                // again would spin the thread for good.
+                // The core fires at most a bounded number of timers per
+                // call and leaves the rest due for a later call, so a past
+                // deadline that survives a call that fired something is
+                // normal. One that survives a call that fired nothing is a
+                // broken core; waiting again would spin the thread for good.
                 return Err(RuntimeError::plain(
                     "the core reports a timer due in the past without firing it",
                 ));
@@ -589,6 +607,7 @@ impl Main {
             self.shared.core.stats.count_timers(fired);
             self.on_outputs(outputs, now)?;
         }
+        Ok(())
     }
 
     /// Whether it is time to read the published agents again.
@@ -1110,6 +1129,7 @@ pub fn run(options: Options) -> Result<(), RuntimeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicU64;
 
     /// The shared state of a daemon with nothing but the built-in rule
     /// pack, on this machine's cgroup filesystem.
@@ -1193,5 +1213,89 @@ mod tests {
         assert_eq!(batch.events.len(), 2, "{:?}", batch.events);
         child.kill().expect("the process is ended");
         child.wait().expect("the process is reaped");
+    }
+
+    /// A clock that moves only when the test moves it.
+    struct SetClock(AtomicU64);
+
+    impl Clock for SetClock {
+        fn now_us(&self) -> u64 {
+            self.0.load(Ordering::Relaxed)
+        }
+    }
+
+    /// The shared state of a daemon whose clock is `clock` and whose rule
+    /// set is the built-in one, on this machine's cgroup filesystem.
+    fn shared_on(clock: Arc<dyn Clock>) -> Arc<Shared> {
+        let core = Arc::new(Core {
+            clock,
+            meter: Arc::new(ReadMeter::new()),
+            stats: Arc::new(Stats::start(0)),
+            engine: Arc::new(Mutex::new(Engine::new(RuleSet::builtin().0))),
+            rules: Mutex::new(RuleReports { rejected: Vec::new() }),
+        });
+        let cgroup_root = cgroup::locate_root(&core.meter).expect("the cgroup v2 filesystem");
+        let pidfds = PidfdWatch::new().expect("pid file descriptors can be watched");
+        let queue = Arc::new(Queue::new().expect("the event queue"));
+        Arc::new(Shared::new(core, queue, pidfds, cgroup_root, Vec::new(), false, None, None))
+    }
+
+    /// The loop of a daemon on `shared`, without a bus and without process
+    /// events. The loop is not run here; its parts are called as needed.
+    fn r#main(shared: Arc<Shared>) -> Main {
+        Main {
+            worker: Worker::start(shared.clone()),
+            shared,
+            shutdown: Shutdown::arm().expect("the termination signals can be caught"),
+            poller: Poller::new().expect("the poller can be created"),
+            triggers: TriggerSet::new(),
+            connector: None,
+            outbox: None,
+            recorder: None,
+            next_agents_us: None,
+            stopping: false,
+        }
+    }
+
+    #[test]
+    fn a_turn_fires_a_bounded_number_of_timer_calls_and_leaves_the_rest_due() {
+        // Six hundred units appear together, so their first readings fall
+        // due at the same moment. A turn that may call the core once fires
+        // the core's share of them and stops. The rest stay due, and the
+        // loop's next wait ends at once for them: the descriptors — a
+        // termination signal among them — are polled before the next turn
+        // fires on.
+        let clock = Arc::new(SetClock(AtomicU64::new(0)));
+        let shared = shared_on(clock.clone());
+        let mut main = r#main(shared.clone());
+        for index in 0..600u32 {
+            let unit = format!("turn-{index}.service");
+            main.on_event(
+                0,
+                Event::UnitAppeared {
+                    manager: Manager::System,
+                    unit,
+                    cgroup: format!("/system.slice/turn-{index}.service"),
+                    main_pid: None,
+                },
+            )
+            .expect("the unit is handled");
+        }
+        clock.0.store(100_000, Ordering::Relaxed);
+        let fired = || shared.core.stats.snapshot(0, &shared.meter).timers_fired;
+
+        main.fire_due_timers_up_to(1).expect("the timers fire");
+        assert_eq!(fired(), 512, "one call of the core fires its share");
+        assert_eq!(lock(&shared.core.engine).next_deadline_us(), Some(100_000), "the rest stay due");
+        assert_eq!(main.next_wakeup(100_000), Some(Duration::ZERO), "the next wait ends at once");
+
+        main.fire_due_timers_up_to(1).expect("the timers fire");
+        assert_eq!(fired(), 600, "the next call fires the rest");
+        assert_eq!(
+            lock(&shared.core.engine).next_deadline_us(),
+            Some(200_000),
+            "the readings asked for are an interval later"
+        );
+        assert_eq!(main.next_wakeup(100_000), Some(Duration::from_millis(100)));
     }
 }

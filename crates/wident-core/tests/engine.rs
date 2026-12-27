@@ -1570,3 +1570,21 @@ fn twin_units_on_one_cgroup_are_aggregates_together() {
     assert_eq!(sampled_units(&driver.last), [unit], "the remaining twin is read again");
     assert!(outputs.iter().any(|output| matches!(output, Output::SubjectRemoved { unit: ended } if ended == unit)));
 }
+
+#[test]
+fn a_burst_of_due_timers_is_shared_across_calls() {
+    // Six hundred subjects appear together, so their first readings fall
+    // due at the same moment. One call fires a bounded number of them and
+    // leaves the rest due, for the next call to fire.
+    let mut driver = Driver::manual();
+    for index in 0..600u32 {
+        let unit = format!("burst-{index}.service");
+        driver.feed(0, unit_appeared(SYSTEM, &unit, &format!("/system.slice/{unit}")));
+    }
+    let (fired, _) = driver.engine.due_timers(100 * MS);
+    assert_eq!(fired, 512, "one call fires no more than its share");
+    assert_eq!(driver.engine.next_deadline_us(), Some(100 * MS), "the rest stay due at the same moment");
+    let (fired, _) = driver.engine.due_timers(100 * MS);
+    assert_eq!(fired, 88);
+    assert_eq!(driver.engine.next_deadline_us(), Some(200 * MS), "the readings asked for are an interval later");
+}
