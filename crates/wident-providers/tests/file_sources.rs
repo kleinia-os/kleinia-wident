@@ -22,6 +22,9 @@ use std::time::{Duration, Instant};
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
 use wident_model::{AgentClass, AgentInfo, DesktopEntry};
+
+mod common;
+use common::skip_if;
 use wident_providers::acb::{
     parse_members, parse_mounts, parse_status, read_agents, mount_point, AcbError, AgentStatus,
     MembersFault, StatusFault, MEMBERS_LIMIT,
@@ -1472,10 +1475,7 @@ fn the_timeout_is_capped() {
 fn the_host_rpm_answers() {
     // A machine without rpm has nothing to ask; the test is skipped there
     // rather than failed, and says so.
-    if !Path::new("/usr/bin/rpm").exists() {
-        eprintln!("SKIP: /usr/bin/rpm is not installed");
-        return;
-    }
+    skip_if!(!Path::new("/usr/bin/rpm").exists(), "/usr/bin/rpm is not installed");
     let _turn = one_at_a_time();
     let lookup = RpmLookup::new(PathBuf::from("/usr/bin/rpm"), Duration::from_secs(10));
     let owners = lookup

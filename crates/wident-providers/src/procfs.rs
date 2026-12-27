@@ -87,7 +87,9 @@
 //!
 //! The four files are read through the [`ReadMeter`]. The executable is
 //! read with `readlink`, which resolves a link and reads no file, so it is
-//! not part of the meter's figures.
+//! not part of the meter's figures. [`inspect_counted`] also reports how
+//! many files the inspection read and whether the environment and the
+//! command line were among them.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -145,6 +147,17 @@ pub struct TaskFacts {
     /// when one was asked for. Keeping it open keeps the pid number
     /// reserved; it becomes readable once the thread group has ended.
     pub pidfd: Option<OwnedFd>,
+}
+
+/// What one inspection read through the [`ReadMeter`].
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct InspectReads {
+    /// Files read, the executable's link not counted, as everywhere.
+    pub files: u64,
+    /// Whether the environment was read.
+    pub environ: bool,
+    /// Whether the command line was read.
+    pub cmdline: bool,
 }
 
 /// Why a task could not be read.
@@ -256,10 +269,37 @@ impl std::error::Error for InspectError {
 /// number cannot be handed to another thread group during the read, and the
 /// descriptor is returned with the facts. Without it the read is not
 /// protected against that, and nothing is returned to watch the task with.
+///
+/// Use [`inspect_counted`] to also learn what the inspection read.
 pub fn inspect(
     pid: u32,
     meter: &ReadMeter,
     open_pidfd: bool,
+) -> Result<Option<TaskFacts>, InspectError> {
+    inspect_counted(pid, meter, open_pidfd).0
+}
+
+/// Reads what one thread-group leader is, as [`inspect`] does, and reports
+/// beside the result what the inspection read: how many files it went
+/// through, and whether the environment and the command line were among
+/// them. A task that turned out to be gone is counted too, with the reads
+/// it took before it went.
+pub fn inspect_counted(
+    pid: u32,
+    meter: &ReadMeter,
+    open_pidfd: bool,
+) -> (Result<Option<TaskFacts>, InspectError>, InspectReads) {
+    let mut reads = InspectReads::default();
+    let outcome = inspect_into(pid, meter, open_pidfd, &mut reads);
+    (outcome, reads)
+}
+
+/// [`inspect`] with the reads the inspection makes written into `reads`.
+fn inspect_into(
+    pid: u32,
+    meter: &ReadMeter,
+    open_pidfd: bool,
+    reads: &mut InspectReads,
 ) -> Result<Option<TaskFacts>, InspectError> {
     let directory = PathBuf::from(format!("/proc/{pid}"));
 
@@ -273,7 +313,7 @@ pub fn inspect(
         None
     };
 
-    let Some(stat_line) = read_entry(meter, &directory, pid, "stat")? else {
+    let Some(stat_line) = read_entry(meter, &directory, pid, "stat", reads)? else {
         return Ok(None);
     };
     let stat = parse_proc_stat(&stat_line).map_err(|source| InspectError::Stat { pid, source })?;
@@ -304,13 +344,17 @@ pub fn inspect(
         }
     };
 
-    let Some(cgroup) = read_entry(meter, &directory, pid, "cgroup")? else {
+    let Some(cgroup) = read_entry(meter, &directory, pid, "cgroup", reads)? else {
         return Ok(None);
     };
     let cgroup = unified_cgroup(&cgroup).ok_or(InspectError::NoUnifiedCgroup { pid })?;
 
     let env = match meter.read(&directory.join("environ"), ENVIRON_LIMIT) {
-        Ok(text) => filter_environ(&text),
+        Ok(text) => {
+            reads.files += 1;
+            reads.environ = true;
+            filter_environ(&text)
+        }
         Err(error) if error.raw_os_error() == Some(libc::ENOENT) => return Ok(None),
         Err(error) if forbidden(&error) => {
             denied = true;
@@ -327,7 +371,11 @@ pub fn inspect(
     };
 
     let cmdline = match meter.read(&directory.join("cmdline"), CMDLINE_LIMIT) {
-        Ok(text) => command_line(&text),
+        Ok(text) => {
+            reads.files += 1;
+            reads.cmdline = true;
+            command_line(&text)
+        }
         Err(error) if error.raw_os_error() == Some(libc::ENOENT) => return Ok(None),
         Err(error) if forbidden(&error) => {
             denied = true;
@@ -363,9 +411,13 @@ fn read_entry(
     directory: &Path,
     pid: u32,
     file: &'static str,
+    reads: &mut InspectReads,
 ) -> Result<Option<Vec<u8>>, InspectError> {
     match meter.read_small(&directory.join(file)) {
-        Ok(bytes) => Ok(Some(bytes)),
+        Ok(bytes) => {
+            reads.files += 1;
+            Ok(Some(bytes))
+        }
         Err(error) if error.raw_os_error() == Some(libc::ENOENT) => Ok(None),
         Err(source) => Err(InspectError::Read { pid, file, source }),
     }
@@ -838,6 +890,33 @@ mod tests {
             .expect("this process exists");
         assert!(facts.pidfd.is_none());
         assert_eq!(meter.reads(), 4);
+    }
+
+    #[test]
+    fn an_inspection_reports_the_files_it_read() {
+        let meter = ReadMeter::new();
+        let (outcome, reads) = inspect_counted(std::process::id(), &meter, false);
+        let facts = outcome
+            .expect("this process can be read")
+            .expect("this process exists");
+        assert_eq!(facts.task.pid, std::process::id());
+        // stat, cgroup, environ and cmdline: four files, and the executable
+        // link is not one of them.
+        assert_eq!(reads.files, 4);
+        assert_eq!(reads.files, meter.reads());
+        assert!(reads.environ);
+        assert!(reads.cmdline);
+        let wrapped = inspect(std::process::id(), &meter, false)
+            .expect("this process can be read")
+            .expect("this process exists");
+        assert_eq!(wrapped.task, facts.task);
+        assert_eq!(wrapped.comm, facts.comm);
+        assert_eq!(wrapped.exe, facts.exe);
+        assert_eq!(wrapped.cgroup, facts.cgroup);
+        assert_eq!(wrapped.env, facts.env);
+        assert_eq!(wrapped.cmdline, facts.cmdline);
+        assert_eq!(wrapped.denied, facts.denied);
+        assert!(wrapped.pidfd.is_none());
     }
 
     #[test]

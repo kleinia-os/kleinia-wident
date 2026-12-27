@@ -90,6 +90,22 @@ pub struct Counts {
     pub tasks: usize,
 }
 
+/// What matching the rule set has cost the core so far. The core only ever
+/// adds to these: a later reading is never smaller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Tallies {
+    /// Re-evaluations of a subject. Each rebuilds the subject's attribute
+    /// view and matches the rule set against it.
+    pub evaluations: u64,
+    /// Passes of the name layer over a rebuilt view.
+    pub name_match_runs: u64,
+    /// Passes of the behaviour layers — the scenario definitions and the
+    /// fallback rules, which a re-evaluation runs together. A subject that
+    /// aggregates its descendants matches no behaviour layer, so its runs
+    /// count here neither.
+    pub behaviour_match_runs: u64,
+}
+
 /// The decision core.
 #[derive(Debug)]
 pub struct Engine {
@@ -159,6 +175,11 @@ impl Engine {
     /// Numbers of tracked subjects and tasks.
     pub fn counts(&self) -> Counts {
         self.inner.counts()
+    }
+
+    /// What matching the rule set has cost so far; see [`Tallies`].
+    pub fn tallies(&self) -> Tallies {
+        self.inner.tallies()
     }
 
     /// Evaluates the name rules against a view built by the caller, without

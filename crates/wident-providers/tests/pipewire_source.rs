@@ -41,6 +41,9 @@ use std::time::{Duration, Instant};
 use proptest::prelude::*;
 use serde::Deserialize;
 use wident_model::{AudioDirection, AudioState, Event};
+
+mod common;
+use common::skip_if;
 use wident_providers::clock::{Clock, MonotonicClock};
 use wident_providers::pipewire::{
     client_facts, props_from_dict, stream_facts, AudioMonitor, Change, ClientFacts, PipewireError,
@@ -1083,10 +1086,8 @@ fn root_reaches_the_daemon_of_another_user() {
     let named = std::env::var("WIDENT_TEST_PIPEWIRE_UID").ok().and_then(|uid| uid.parse().ok());
     // Not root, or nobody whose daemon to watch is named: skipped, and
     // said so.
-    let (Ok(target), true) = (named.ok_or(()), own == 0) else {
-        eprintln!("SKIP: needs root and WIDENT_TEST_PIPEWIRE_UID naming another user");
-        return;
-    };
+    skip_if!(own != 0 || named.is_none(), "needs root and WIDENT_TEST_PIPEWIRE_UID naming another user");
+    let target = named.expect("the test named a user whose daemon to watch");
     assert_ne!(target, own, "the user to watch is another one");
 
     let events = Recorder::default();

@@ -677,6 +677,7 @@ impl Main {
             None => return Ok(()),
         };
         for event in events {
+            self.shared.core.stats.count_connector(event.kind());
             match event {
                 // An exec ends with the new identity in place only once
                 // the event is out; reading before it can catch the new

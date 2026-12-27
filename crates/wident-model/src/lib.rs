@@ -540,10 +540,16 @@ pub struct Dominant {
 
 /// Keys of the `a{sv}` dictionary returned by `GetStats`. Every key is
 /// always present; counters are `t`, lists are `as`, and
-/// [`Self::EVENTS_BY_SOURCE`] is an `a{su}` keyed by signal source name.
+/// [`Self::EVENTS_BY_SOURCE`], [`Self::EVENTS_BY_KIND`] and
+/// [`Self::CONNECTOR_EVENTS_BY_KIND`] are `a{sv}` of counts, keyed by
+/// signal source name, by [`crate::Event::kind`] and by the kind of the
+/// connector's event.
 pub mod stats_key {
     /// CPU time consumed by the daemon, user and system together.
     pub const PROCESS_CPU_TIME_US: &str = "process_cpu_time_us";
+    /// CPU time consumed by the processes the daemon waited for: the
+    /// package lookups are its only children.
+    pub const CHILD_CPU_TIME_US: &str = "child_cpu_time_us";
     /// Voluntary context switches of the daemon's main thread.
     pub const VOLUNTARY_CTX_SWITCHES: &str = "voluntary_ctxt_switches";
     /// Timers that fired. Zero while the system is idle.
@@ -558,10 +564,44 @@ pub mod stats_key {
     /// every time; this figure against [`Self::SAMPLES`] says whether it
     /// still does.
     pub const SAMPLE_FILE_READS: &str = "sample_file_reads";
+    /// Pid file descriptors opened to keep the pid of a tracked process
+    /// reserved; a process already watched opens none.
+    pub const PIDFD_OPENS: &str = "pidfd_opens";
+    /// Walks of a process's descriptor table that looked for DRM
+    /// descriptors.
+    pub const DRM_SCANS: &str = "drm_scans";
+    /// Readings of the GPU engine counters of the DRM descriptors a scan
+    /// found.
+    pub const DRM_SAMPLES: &str = "drm_samples";
+    /// Reads of what a process is: a whole `/proc/<pid>` inspection, or the
+    /// start time alone that pins a process to its pid.
+    pub const IDENTITY_READS: &str = "identity_reads";
+    /// Files read through the accounting reader by those identity reads.
+    pub const IDENTITY_FILE_READS: &str = "identity_file_reads";
+    /// `/proc/<pid>/environ` files read while a process was inspected.
+    pub const ENVIRON_READS: &str = "environ_reads";
+    /// `/proc/<pid>/cmdline` files read while a process was inspected.
+    pub const CMDLINE_READS: &str = "cmdline_reads";
     /// Events handled, all signal sources together.
     pub const EVENTS_TOTAL: &str = "events_total";
     /// Events handled per signal source name.
     pub const EVENTS_BY_SOURCE: &str = "events_by_source";
+    /// Events handled per kind, keyed by [`crate::Event::kind`].
+    pub const EVENTS_BY_KIND: &str = "events_by_kind";
+    /// Events the process-events connector reported, per kind: `fork`,
+    /// `thread`, `exec`, `exit`, `acknowledged` and `resync`. They are what
+    /// the kernel announced, before the daemon did anything about them; a
+    /// task the daemon came to track is counted under
+    /// [`Self::EVENTS_BY_KIND`], as `task_seen` and `task_gone`.
+    pub const CONNECTOR_EVENTS_BY_KIND: &str = "connector_events_by_kind";
+    /// Re-evaluations the core did: each rebuilds a subject's view and
+    /// matches the rule set against it.
+    pub const EVALUATIONS: &str = "evaluations";
+    /// Passes of the name layer of the rule set over a rebuilt view.
+    pub const NAME_MATCH_RUNS: &str = "name_match_runs";
+    /// Passes of the behaviour layers — the scenario definitions and the
+    /// fallback rules, which run together — over a rebuilt view.
+    pub const BEHAVIOUR_MATCH_RUNS: &str = "behaviour_match_runs";
     /// D-Bus signals emitted.
     pub const SIGNALS_EMITTED: &str = "signals_emitted";
     /// Times process events were lost and the task lists were read again.

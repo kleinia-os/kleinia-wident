@@ -173,6 +173,22 @@ pub enum ProcEvent {
     Resync {},
 }
 
+impl ProcEvent {
+    /// What kind of event this is: `fork` for a thread group of its own,
+    /// `thread` for a thread that joined its parent's group, and otherwise
+    /// `exec`, `exit`, `acknowledged` or `resync`.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Fork { child_is_thread: false, .. } => "fork",
+            Self::Fork { .. } => "thread",
+            Self::Exec { .. } => "exec",
+            Self::Exit { .. } => "exit",
+            Self::Acknowledged { .. } => "acknowledged",
+            Self::Resync {} => "resync",
+        }
+    }
+}
+
 /// Why the connector could not be used, or why a datagram could not be
 /// decoded.
 #[derive(Debug)]

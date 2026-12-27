@@ -21,7 +21,7 @@
 //! The methods read the core behind the lock that the loop also uses. Each
 //! read is a short lock and no method awaits while holding it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -278,18 +278,25 @@ impl Classify {
 
     /// What the daemon did and what it cost.
     fn get_stats(&self) -> HashMap<String, OwnedValue> {
-        let snapshot = self.core.stats.snapshot(self.core.clock.now_us(), &self.core.meter);
+        // The core's own tallies are read under the core's lock, together
+        // with the state of its sources.
+        let (counts, degraded) = {
+            let engine = lock(&self.core.engine);
+            let degraded: Vec<String> = engine
+                .source_status()
+                .iter()
+                .filter(|(_, status)| status.health != SourceHealth::Ok)
+                .map(|(source, status)| format!("{source}: {}", status.detail))
+                .collect();
+            (engine.tallies(), degraded)
+        };
         let rejected: Vec<String> = lock(&self.core.rules)
             .rejected
             .iter()
             .map(|pack| format!("{}: {}", pack.pack, pack.reason))
             .collect();
-        let degraded: Vec<String> = lock(&self.core.engine)
-            .source_status()
-            .iter()
-            .filter(|(_, status)| status.health != SourceHealth::Ok)
-            .map(|(source, status)| format!("{source}: {}", status.detail))
-            .collect();
+        let mut snapshot = self.core.stats.snapshot(self.core.clock.now_us(), &self.core.meter);
+        snapshot.fold_core_counts(counts);
         statistics(snapshot, rejected, degraded)
     }
 
@@ -374,15 +381,26 @@ fn encode<T: serde::Serialize>(value: &T) -> zbus::fdo::Result<String> {
 /// The figures as the `a{sv}` of `GetStats`.
 fn statistics(snapshot: Snapshot, rejected: Vec<String>, degraded: Vec<String>) -> HashMap<String, OwnedValue> {
     let mut stats = HashMap::new();
-    let numbers: [(&str, u64); 11] = [
+    let numbers: [(&str, u64); 22] = [
         (stats_key::PROCESS_CPU_TIME_US, snapshot.process_cpu_time_us),
+        (stats_key::CHILD_CPU_TIME_US, snapshot.child_cpu_time_us),
         (stats_key::VOLUNTARY_CTX_SWITCHES, snapshot.voluntary_ctxt_switches),
         (stats_key::TIMERS_FIRED, snapshot.timers_fired),
         (stats_key::FILE_READS, snapshot.file_reads),
         (stats_key::FILE_READ_BYTES, snapshot.file_read_bytes),
         (stats_key::SAMPLES, snapshot.samples),
         (stats_key::SAMPLE_FILE_READS, snapshot.sample_file_reads),
+        (stats_key::PIDFD_OPENS, snapshot.pidfd_opens),
+        (stats_key::DRM_SCANS, snapshot.drm_scans),
+        (stats_key::DRM_SAMPLES, snapshot.drm_samples),
+        (stats_key::IDENTITY_READS, snapshot.identity_reads),
+        (stats_key::IDENTITY_FILE_READS, snapshot.identity_file_reads),
+        (stats_key::ENVIRON_READS, snapshot.environ_reads),
+        (stats_key::CMDLINE_READS, snapshot.cmdline_reads),
         (stats_key::EVENTS_TOTAL, snapshot.events_total),
+        (stats_key::EVALUATIONS, snapshot.evaluations),
+        (stats_key::NAME_MATCH_RUNS, snapshot.name_match_runs),
+        (stats_key::BEHAVIOUR_MATCH_RUNS, snapshot.behaviour_match_runs),
         (stats_key::SIGNALS_EMITTED, snapshot.signals_emitted),
         (stats_key::UPTIME_US, snapshot.uptime_us),
         (stats_key::PROC_CONN_GAPS, snapshot.procconn_gaps),
@@ -391,19 +409,13 @@ fn statistics(snapshot: Snapshot, rejected: Vec<String>, degraded: Vec<String>) 
         put(&mut stats, key, Value::U64(number));
     }
     put(&mut stats, stats_key::SCHEMA_VERSION, Value::U32(snapshot.schema_version));
-    let mut sources = zbus::zvariant::Dict::new(&signature("s"), &signature("v"));
-    for (source, count) in &snapshot.events_by_source {
-        // The dictionary's values are variants, so the count goes in as
-        // one. A text and a number are what it holds, so this cannot fail;
-        // if it did, the figure would be missing and that is said, not
-        // left to be noticed.
-        let key = Value::Str(source.as_str().into());
-        let value = Value::Value(Box::new(Value::U64(*count)));
-        if let Err(error) = sources.append(key.clone(), value) {
-            log::log_error(Level::Error, &format!("the count of {source} events cannot be put into the dictionary"), &error);
-        }
-    }
-    put(&mut stats, stats_key::EVENTS_BY_SOURCE, Value::Dict(sources));
+    put(&mut stats, stats_key::EVENTS_BY_SOURCE, counts_dictionary(&snapshot.events_by_source));
+    put(&mut stats, stats_key::EVENTS_BY_KIND, counts_dictionary(&snapshot.events_by_kind));
+    put(
+        &mut stats,
+        stats_key::CONNECTOR_EVENTS_BY_KIND,
+        counts_dictionary(&snapshot.connector_events_by_kind),
+    );
     put(
         &mut stats,
         stats_key::REJECTED_RULEPACKS,
@@ -415,6 +427,26 @@ fn statistics(snapshot: Snapshot, rejected: Vec<String>, degraded: Vec<String>) 
         strings(degraded),
     );
     stats
+}
+
+/// A count map as a dictionary whose values are variants. The dictionary's
+/// values are variants, so the count goes in as one. A text and a number
+/// are what it holds, so this cannot fail; if it did, the figure would be
+/// missing and that is said, not left to be noticed.
+fn counts_dictionary(counts: &BTreeMap<String, u64>) -> Value<'_> {
+    let mut dict = zbus::zvariant::Dict::new(&signature("s"), &signature("v"));
+    for (name, count) in counts {
+        let key = Value::Str(name.as_str().into());
+        let value = Value::Value(Box::new(Value::U64(*count)));
+        if let Err(error) = dict.append(key, value) {
+            log::log_error(
+                Level::Error,
+                &format!("the count of {name} cannot be put into the dictionary"),
+                &error,
+            );
+        }
+    }
+    Value::Dict(dict)
 }
 
 /// An array of strings as a variant's value.
@@ -447,7 +479,7 @@ mod tests {
     use super::*;
     use crate::stats::Stats;
     use wident_model::{Event, Manager};
-    use wident_providers::ReadMeter;
+    use wident_providers::{procfs::InspectReads, ReadMeter};
 
     #[test]
     fn every_figure_comes_out_under_its_key() {
@@ -455,7 +487,23 @@ mod tests {
         stats.count_event(&Event::ManagerUp { manager: Manager::System });
         stats.count_timers(2);
         stats.count_sample(6);
-        let snapshot = stats.snapshot(2_000, &ReadMeter::new());
+        stats.count_pidfd_open();
+        stats.count_drm_scan();
+        stats.count_drm_sample();
+        stats.count_connector("fork");
+        stats.count_connector("exec");
+        stats.count_connector("exit");
+        stats.count_identity(InspectReads {
+            files: 5,
+            environ: true,
+            cmdline: true,
+        });
+        let mut snapshot = stats.snapshot(2_000, &ReadMeter::new());
+        snapshot.fold_core_counts(wident_core::Tallies {
+            evaluations: 9,
+            name_match_runs: 7,
+            behaviour_match_runs: 5,
+        });
         let dictionary = statistics(
             snapshot,
             vec!["p.bad: why".to_owned()],
@@ -463,14 +511,27 @@ mod tests {
         );
         for key in [
             stats_key::PROCESS_CPU_TIME_US,
+            stats_key::CHILD_CPU_TIME_US,
             stats_key::VOLUNTARY_CTX_SWITCHES,
             stats_key::TIMERS_FIRED,
             stats_key::FILE_READS,
             stats_key::FILE_READ_BYTES,
             stats_key::SAMPLES,
             stats_key::SAMPLE_FILE_READS,
+            stats_key::PIDFD_OPENS,
+            stats_key::DRM_SCANS,
+            stats_key::DRM_SAMPLES,
+            stats_key::IDENTITY_READS,
+            stats_key::IDENTITY_FILE_READS,
+            stats_key::ENVIRON_READS,
+            stats_key::CMDLINE_READS,
             stats_key::EVENTS_TOTAL,
+            stats_key::EVALUATIONS,
+            stats_key::NAME_MATCH_RUNS,
+            stats_key::BEHAVIOUR_MATCH_RUNS,
             stats_key::EVENTS_BY_SOURCE,
+            stats_key::EVENTS_BY_KIND,
+            stats_key::CONNECTOR_EVENTS_BY_KIND,
             stats_key::SIGNALS_EMITTED,
             stats_key::REJECTED_RULEPACKS,
             stats_key::DEGRADED_SOURCES,
@@ -481,23 +542,43 @@ mod tests {
         }
         assert_eq!(dictionary[stats_key::TIMERS_FIRED], Value::U64(2).try_to_owned().expect("a number"));
         assert_eq!(dictionary[stats_key::SAMPLE_FILE_READS], Value::U64(6).try_to_owned().expect("a number"));
+        assert_eq!(dictionary[stats_key::PIDFD_OPENS], Value::U64(1).try_to_owned().expect("a number"));
+        assert_eq!(dictionary[stats_key::DRM_SCANS], Value::U64(1).try_to_owned().expect("a number"));
+        assert_eq!(dictionary[stats_key::DRM_SAMPLES], Value::U64(1).try_to_owned().expect("a number"));
+        assert_eq!(dictionary[stats_key::IDENTITY_READS], Value::U64(1).try_to_owned().expect("a number"));
+        assert_eq!(dictionary[stats_key::IDENTITY_FILE_READS], Value::U64(5).try_to_owned().expect("a number"));
+        assert_eq!(dictionary[stats_key::ENVIRON_READS], Value::U64(1).try_to_owned().expect("a number"));
+        assert_eq!(dictionary[stats_key::CMDLINE_READS], Value::U64(1).try_to_owned().expect("a number"));
+        assert_eq!(dictionary[stats_key::EVALUATIONS], Value::U64(9).try_to_owned().expect("a number"));
+        assert_eq!(dictionary[stats_key::NAME_MATCH_RUNS], Value::U64(7).try_to_owned().expect("a number"));
+        assert_eq!(dictionary[stats_key::BEHAVIOUR_MATCH_RUNS], Value::U64(5).try_to_owned().expect("a number"));
         // A dictionary's values are variants, and every count is in it.
-        let Value::Dict(sources) = &*dictionary[stats_key::EVENTS_BY_SOURCE] else {
-            panic!("the events by source are a dictionary");
-        };
-        let listed: Vec<(String, u64)> = sources
-            .iter()
-            .map(|(key, value)| match (key, value) {
-                (Value::Str(source), Value::Value(count)) => match &**count {
-                    Value::U64(count) => (source.to_string(), *count),
-                    other => panic!("a count is a number, not {other:?}"),
-                },
-                (key, other) => panic!("the count of {key} is a variant, not {other:?}"),
-            })
-            .collect();
-        assert_eq!(listed, [("systemd".to_owned(), 1)]);
+        for (key, expected) in [
+            (stats_key::EVENTS_BY_SOURCE, vec![("systemd", 1)]),
+            (stats_key::EVENTS_BY_KIND, vec![("manager_up", 1)]),
+            (
+                stats_key::CONNECTOR_EVENTS_BY_KIND,
+                vec![("exec", 1), ("exit", 1), ("fork", 1)],
+            ),
+        ] {
+            let Value::Dict(entries) = &*dictionary[key] else {
+                panic!("the counts under {key} are a dictionary");
+            };
+            let listed: Vec<(String, u64)> = entries
+                .iter()
+                .map(|(name, value)| match (name, value) {
+                    (Value::Str(source), Value::Value(count)) => match &**count {
+                        Value::U64(count) => (source.to_string(), *count),
+                        other => panic!("a count is a number, not {other:?}"),
+                    },
+                    (name, other) => panic!("the count of {name} is a variant, not {other:?}"),
+                })
+                .collect();
+            let expected: Vec<(String, u64)> = expected.into_iter().map(|(name, count)| (name.to_owned(), count)).collect();
+            assert_eq!(listed, expected, "{key}");
+        }
         assert_eq!(dictionary[stats_key::UPTIME_US], Value::U64(1_000).try_to_owned().expect("a number"));
         assert_eq!(dictionary[stats_key::SCHEMA_VERSION], Value::U32(SCHEMA_VERSION).try_to_owned().expect("a number"));
-        assert_eq!(dictionary.len(), 15, "{dictionary:?}");
+        assert_eq!(dictionary.len(), 28, "{dictionary:?}");
     }
 }

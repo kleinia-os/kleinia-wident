@@ -61,7 +61,7 @@ use crate::identity::{self, TaskIdentity};
 use crate::sampler::{self, GpuTrack, GpuLevels, Levels};
 use crate::state::{Lane, Origin, Policy, Proposal};
 use crate::tasks::{Task, TaskTable};
-use crate::{Counts, Output};
+use crate::{Counts, Output, Tallies};
 
 /// How long the core waits for the report about a pid it asked to inspect
 /// before it asks for the same pid again, in microseconds.
@@ -1246,6 +1246,8 @@ pub(crate) struct Inner {
     timers: Timers,
     sources: BTreeMap<String, SourceStatus>,
     system: SystemScenario,
+    /// What matching the rule set has cost so far. Only added to.
+    tallies: Tallies,
 }
 
 impl Inner {
@@ -1507,6 +1509,11 @@ impl Inner {
             subjects: self.registry.subjects.len(),
             tasks: self.registry.tasks.len(),
         }
+    }
+
+    /// What matching the rule set has cost so far.
+    pub(crate) fn tallies(&self) -> Tallies {
+        self.tallies
     }
 
     /// The state of every signal source, by name.
@@ -2473,9 +2480,11 @@ impl Inner {
         let Some(subject) = self.registry.subjects.get(id) else {
             return;
         };
+        self.tallies.evaluations += 1;
         let aggregate = subject.aggregate;
         let facts = Facts::of(subject, &self.registry, &self.sessions, &self.agents, rules.thresholds());
         let matched = {
+            self.tallies.name_match_runs += 1;
             rules.match_name(&facts.view)
         };
         let (scenarios, fallbacks) = if aggregate {
@@ -2485,6 +2494,7 @@ impl Inner {
             // the identity alone, as the proposals below say.
             (Vec::new(), Vec::new())
         } else {
+            self.tallies.behaviour_match_runs += 1;
             (rules.scenario_hits(&facts.view), rules.fallback_hits(&facts.view))
         };
 

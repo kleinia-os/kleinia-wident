@@ -30,7 +30,7 @@ use wident_providers::{
     desktop::DesktopIndex,
     drm,
     pidfd::WatchId,
-    procfs,
+    procfs::{self, InspectReads},
     rpm::RpmError,
     sink::EventSink,
 };
@@ -265,9 +265,12 @@ fn forked(shared: &Shared, parent: u32, child: u32) {
     shared.remember(shared.clock.now_us(), child, watch, task, identity);
 }
 
-/// Reads everything about a process and reports it.
+/// Reads everything about a process, counts what the reading took, and
+/// reports the process.
 fn inspect(shared: &Shared, pid: u32) {
-    let facts = match procfs::inspect(pid, &shared.meter, false) {
+    let (outcome, reads) = procfs::inspect_counted(pid, &shared.meter, false);
+    shared.core.stats.count_identity(reads);
+    let facts = match outcome {
         Ok(Some(facts)) => facts,
         Ok(None) => return,
         Err(error) if error.is_gone() => return,
@@ -306,11 +309,15 @@ fn inspect(shared: &Shared, pid: u32) {
 /// reused, and reads the one line that identifies the process; `None` when
 /// the process is already gone. The descriptor reports nothing until
 /// [`Shared::remember`] registers it, once the process is in the table.
+/// The descriptor opened and the line read are counted.
 fn pin(shared: &Shared, pid: u32) -> Option<(WatchId, TaskId)> {
-    let watch = {
-        let mut pidfds = shared.pidfds.lock().ok()?;
+    let (watch, watched_already) = {
+        let Ok(mut pidfds) = shared.pidfds.lock() else {
+            return None;
+        };
+        let watched_already = pidfds.is_watched(pid).is_some();
         match pidfds.open(pid) {
-            Ok(Some(watch)) => watch,
+            Ok(Some(watch)) => (watch, watched_already),
             Ok(None) => return None,
             Err(error) => {
                 drop(pidfds);
@@ -319,8 +326,16 @@ fn pin(shared: &Shared, pid: u32) -> Option<(WatchId, TaskId)> {
             }
         }
     };
+    // A process watched already keeps the descriptor it has.
+    if !watched_already {
+        shared.core.stats.count_pidfd_open();
+    }
     shared.status.resolve(Source::Procconn, "pidfd");
     let line = shared.meter.read_small(std::path::Path::new(&format!("/proc/{pid}/stat")));
+    shared.core.stats.count_identity(InspectReads {
+        files: u64::from(line.is_ok()),
+        ..InspectReads::default()
+    });
     // The descriptor holds the process that owned the pid when it was
     // opened, so a line that cannot be read or names another pid is a torn
     // read; the process is not tracked rather than tracked wrong. Either
@@ -398,7 +413,11 @@ fn sample(shared: &Shared, manager: Manager, unit: &str) {
 /// Reads the GPU counters of tasks known to hold DRM descriptors.
 fn sample_gpu(shared: &Shared, tasks: &[TaskId]) {
     for (task, pid, fds) in shared.drm_of(tasks) {
-        match drm::sample(pid, &fds, &shared.meter) {
+        let outcome = drm::sample(pid, &fds, &shared.meter);
+        if outcome.is_ok() {
+            shared.core.stats.count_drm_sample();
+        }
+        match outcome {
             Ok(Some(counters)) => {
                 shared.status.resolve(Source::Drm, "read");
                 shared.queue.emit(shared.clock.now_us(), Event::Gpu { task, counters });
@@ -417,7 +436,13 @@ fn sample_gpu(shared: &Shared, tasks: &[TaskId]) {
 /// Finds out which DRM descriptors the tasks hold now and reads them.
 fn refresh_gpu(shared: &Shared, tasks: &[TaskId]) {
     for task in tasks {
-        match drm::discover(task.pid, &shared.meter, shared.clock.now_us()) {
+        let outcome = drm::discover(task.pid, &shared.meter, shared.clock.now_us());
+        // A task that is gone has no table to walk. Every other outcome is
+        // a walk, whatever it found and wherever it failed.
+        if !matches!(&outcome, Err(error) if error.is_gone()) {
+            shared.core.stats.count_drm_scan();
+        }
+        match outcome {
             Ok(fds) => {
                 shared.status.resolve(Source::Drm, "scan");
                 if fds.fds.is_empty() {

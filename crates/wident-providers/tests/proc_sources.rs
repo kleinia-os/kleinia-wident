@@ -16,6 +16,9 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod common;
+use common::skip_if;
+
 use wident_providers::drm;
 use wident_providers::pidfd::{PidfdWatch, WatchId};
 use wident_providers::procconn::{Connector, ProcEvent};
@@ -240,10 +243,7 @@ fn another_users_task_is_reported_without_what_may_not_be_read() {
 fn root_reads_another_users_task_completely() {
     // Not root, nothing to read of anybody else's: skipped, and said so.
     // SAFETY: the call takes nothing and only returns a number.
-    if unsafe { libc::geteuid() } != 0 {
-        eprintln!("SKIP: this test needs root");
-        return;
-    }
+    skip_if!(unsafe { libc::geteuid() } != 0, "this test needs root");
     let meter = ReadMeter::new();
     let facts = inspect(1, &meter, true)
         .expect("process 1 is read")
@@ -375,10 +375,8 @@ fn a_render_node_of_this_process_is_counted() {
     let node = ["/dev/dri/renderD128", "/dev/dri/renderD129", "/dev/dri/renderD130"]
         .into_iter()
         .find_map(|path| File::open(path).ok());
-    let Some(node) = node else {
-        eprintln!("no DRM render node could be opened by this user: nothing was verified");
-        return;
-    };
+    skip_if!(node.is_none(), "no DRM render node this user may open");
+    let node = node.expect("a render node this user may open");
     let node_fd = node.as_raw_fd();
     eprintln!("render node open as descriptor {node_fd}");
 

@@ -451,6 +451,35 @@ impl Event {
             Self::Sample { .. } => Source::Cgroup,
         }
     }
+
+    /// The stable name of this event's kind: the same word its JSON
+    /// spelling carries in `kind`. `GetStats` counts the events it handled
+    /// under these names.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::ManagerUp { .. } => "manager_up",
+            Self::ManagerDown { .. } => "manager_down",
+            Self::UnitAppeared { .. } => "unit_appeared",
+            Self::UnitRemoved { .. } => "unit_removed",
+            Self::TaskList { .. } => "task_list",
+            Self::TaskSeen { .. } => "task_seen",
+            Self::TaskGone { .. } => "task_gone",
+            Self::Sample { .. } => "sample",
+            Self::Gpu { .. } => "gpu",
+            Self::GpuGone { .. } => "gpu_gone",
+            Self::Focus { .. } => "focus",
+            Self::Windows { .. } => "windows",
+            Self::FocusLost { .. } => "focus_lost",
+            Self::Audio { .. } => "audio",
+            Self::AudioRemoved { .. } => "audio_removed",
+            Self::Agents { .. } => "agents",
+            Self::Resync {} => "resync",
+            Self::Pressure { .. } => "pressure",
+            Self::DesktopInfo { .. } => "desktop_info",
+            Self::RpmOwner { .. } => "rpm_owner",
+            Self::SourceStatus { .. } => "source_status",
+        }
+    }
 }
 
 #[cfg(test)]
@@ -637,6 +666,104 @@ mod tests {
                 Source::Focus, Source::Pipewire, Source::Acb,
             ]
         );
+    }
+
+    #[test]
+    fn every_event_has_one_stable_kind_name() {
+        let events = [
+            Event::ManagerUp { manager: Manager::System },
+            Event::ManagerDown { manager: Manager::System },
+            Event::UnitAppeared {
+                manager: Manager::System,
+                unit: "a.service".to_owned(),
+                cgroup: "/system.slice/a.service".to_owned(),
+                main_pid: None,
+            },
+            Event::UnitRemoved { manager: Manager::System, unit: "a".to_owned() },
+            Event::TaskList { manager: Manager::System, unit: "a".to_owned(), pids: Vec::new() },
+            Event::TaskSeen {
+                task: TaskId { pid: 1, start_ticks: 1 },
+                comm: "a".to_owned(),
+                exe: None,
+                cgroup: "/".to_owned(),
+                env: BTreeMap::new(),
+                cmdline: None,
+            },
+            Event::TaskGone { task: TaskId { pid: 1, start_ticks: 1 } },
+            Event::Sample {
+                manager: Manager::System,
+                unit: "a".to_owned(),
+                stat: CgroupStat {
+                    cpu_usage_usec: 0,
+                    cpu_some_total_usec: 0,
+                    cpu_full_total_usec: 0,
+                    io_some_total_usec: 0,
+                    io_full_total_usec: 0,
+                    mem_some_total_usec: 0,
+                    mem_full_total_usec: 0,
+                    memory_current: None,
+                    io: None,
+                },
+                pids: None,
+            },
+            Event::Gpu {
+                task: TaskId { pid: 1, start_ticks: 1 },
+                counters: GpuCounters {
+                    render: EngineCounters { active_ns: 0, capacity: 1 },
+                    decode: EngineCounters { active_ns: 0, capacity: 1 },
+                    compute: EngineCounters { active_ns: 0, capacity: 1 },
+                },
+            },
+            Event::GpuGone { task: TaskId { pid: 1, start_ticks: 1 } },
+            Event::Focus {
+                uid: 1000,
+                pid: None,
+                app_id: None,
+                title: None,
+                fullscreen: false,
+            },
+            Event::Windows { uid: 1000, windows: Vec::new() },
+            Event::FocusLost { uid: 1000 },
+            Event::Audio {
+                node: 1,
+                media_class: "Stream/Output/Audio".to_owned(),
+                uid: 1000,
+                pid: None,
+                app_id: None,
+                role: None,
+                category: None,
+                live: false,
+                direction: AudioDirection::Playback,
+                state: AudioState::Running,
+            },
+            Event::AudioRemoved { uid: 1000, node: 1 },
+            Event::Agents { agents: Vec::new() },
+            Event::Resync {},
+            Event::Pressure {
+                scope: PressureScope::System { resource: Resource::Cpu },
+            },
+            Event::DesktopInfo { entry: None },
+            Event::RpmOwner {
+                path: "/usr/bin/a".to_owned(),
+                package: None,
+            },
+            Event::SourceStatus {
+                source: Source::Psi,
+                health: SourceHealth::Ok,
+                detail: String::new(),
+            },
+        ];
+        assert_eq!(events.len(), 21, "one of every variant");
+        let mut kinds: Vec<&str> = events.iter().map(Event::kind).collect();
+        assert!(kinds.iter().all(|kind| !kind.is_empty()));
+        // The name is the word the JSON spelling carries in `kind`.
+        for (event, kind) in events.iter().zip(&kinds) {
+            let wire = serde_json::to_value(event).expect("serializes");
+            assert_eq!(wire["kind"].as_str(), Some(*kind), "{kind}");
+        }
+        kinds.sort();
+        kinds.dedup();
+        assert_eq!(kinds.len(), events.len(), "the kinds are distinct");
     }
 
     #[test]
