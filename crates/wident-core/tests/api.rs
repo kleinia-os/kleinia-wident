@@ -30,22 +30,22 @@ fn axis_state<T: Copy + std::fmt::Debug + PartialEq>(value: T, confidence: f64, 
 fn resolve_reads_the_name_rules_and_nothing_else() {
     let engine = Engine::new(rules());
     let mut view = View::new();
-    view.set("desktop_id", ["us.zoom.Zoom"]);
-    view.set("exe", ["/usr/bin/zoom", "/opt/zoom/zoom"]);
-    view.set("comm", ["zoom"]);
+    view.set("steam_appid", ["730"]);
+    view.set("exe", ["/games/cs2/cs2.sh", "/games/cs2/cs2"]);
+    view.set("comm", ["cs2"]);
 
     let profile = engine.resolve(&view);
     assert_eq!(profile.schema, wident_model::SCHEMA_VERSION);
     assert_eq!(profile.unit, "", "no subject is named");
     assert_eq!(profile.identity.launch, None, "the view names no launch class");
-    assert_eq!(profile.identity.desktop_id.as_deref(), Some("us.zoom.Zoom"));
+    assert_eq!(profile.identity.desktop_id, None, "the view names no desktop entry");
     assert_eq!(profile.identity.desktop_categories, Vec::<String>::new());
-    assert_eq!(profile.identity.exe, ["/opt/zoom/zoom", "/usr/bin/zoom"], "sorted");
+    assert_eq!(profile.identity.exe, ["/games/cs2/cs2", "/games/cs2/cs2.sh"], "sorted");
     assert_eq!(profile.identity.exe_count, 2);
-    assert_eq!(profile.identity.names, ["zoom"]);
+    assert_eq!(profile.identity.names, ["cs2"]);
     assert_eq!(profile.identity.names_count, 1);
     assert_eq!(profile.identity.flatpak_id, None);
-    assert_eq!(profile.identity.steam_appid, None);
+    assert_eq!(profile.identity.steam_appid.as_deref(), Some("730"));
     assert_eq!(profile.identity.rpm, None);
     assert_eq!(profile.identity.agent_class, None);
     assert_eq!(
@@ -58,11 +58,9 @@ fn resolve_reads_the_name_rules_and_nothing_else() {
     assert_eq!(
         profile.axes,
         Axes {
-            cpu: axis_state(CpuNeed::Interactive, 0.85, "io.kleinia.apps.media/video-call-clients"),
-            io: axis_state(IoNeed::Latency, 0.85, "io.kleinia.apps.media/video-call-clients"),
-            // The rule declares no page-cache need, and a lookup has no
-            // runtime evidence to fill it from.
-            mem: AxisState::unknown(),
+            cpu: axis_state(CpuNeed::Interactive, 0.95, "io.kleinia.apps.games/steam-game"),
+            io: axis_state(IoNeed::Latency, 0.95, "io.kleinia.apps.games/steam-game"),
+            mem: axis_state(MemNeed::Stable, 0.95, "io.kleinia.apps.games/steam-game"),
         }
     );
     assert_eq!(
@@ -72,15 +70,15 @@ fn resolve_reads_the_name_rules_and_nothing_else() {
             audio: None
         }
     );
-    assert_eq!(profile.scenario.as_deref(), Some("video-call"), "the scenario is the rule's");
+    assert_eq!(profile.scenario.as_deref(), Some("game"), "the scenario is the rule's");
     assert_eq!(profile.stable_ms, 0);
     assert_eq!(
         profile.evidence,
         [Evidence {
             kind: EvidenceKind::Name,
-            rule: "io.kleinia.apps.media/video-call-clients".to_owned(),
-            confidence: 0.85,
-            lanes: vec!["cpu".to_owned(), "io".to_owned()]
+            rule: "io.kleinia.apps.games/steam-game".to_owned(),
+            confidence: 0.95,
+            lanes: vec!["cpu".to_owned(), "io".to_owned(), "mem".to_owned()]
         }]
     );
     // The lookup changes nothing in the engine.
@@ -203,7 +201,7 @@ fn a_new_engine_has_seen_nothing() {
     assert_eq!(state.rules.builtin_only, false, "the packs of the repository are loaded");
     assert_eq!(
         state.rules.loaded,
-        ["io.kleinia.core", "io.kleinia.apps.dev", "io.kleinia.apps.games", "io.kleinia.apps.media", "io.kleinia.apps.system"]
+        ["io.kleinia.core", "io.kleinia.apps.dev", "io.kleinia.apps.games", "io.kleinia.apps.launchers", "io.kleinia.apps.system"]
     );
     assert!(state.rules.rejected.is_empty());
     assert_eq!(engine.rules().timing().system_dwell_ms, 3000);

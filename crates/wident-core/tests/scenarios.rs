@@ -11,7 +11,7 @@ use support::{
     axis, audio, audio_removed, fixture, focus, gpu_render, id, task, task_seen, unit_appeared, Driver,
     Growth, MS,
 };
-use wident_model::{AudioDirection, AudioState, Event, Manager};
+use wident_model::{AudioDirection, AudioState, DesktopEntry, Event, Manager};
 
 const SYSTEM: Manager = Manager::System;
 const USER: Manager = Manager::User(1000);
@@ -243,6 +243,143 @@ fn a_focused_meeting_client_that_captures_audio_is_a_video_call() {
     assert_eq!(axis(&profile, "cpu"), "interactive");
     assert_eq!(axis(&profile, "io"), "none");
     assert_eq!(driver.state(7300)["dominant"], serde_json::Value::Null, "and the system-wide scenario ended with it");
+}
+
+const MEETING: &str = "app-gnome-us.zoom.Zoom-6001.scope";
+const MEETING_CGROUP: &str = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-us.zoom.Zoom-6001.scope";
+
+/// The desktop entry of the meeting client, as the lookup returns it.
+fn meeting_entry() -> DesktopEntry {
+    DesktopEntry {
+        desktop_id: "us.zoom.Zoom".to_owned(),
+        categories: ["Network", "AudioVideo"].iter().map(|category| (*category).to_owned()).collect(),
+        workload: None,
+    }
+}
+
+#[test]
+fn a_meeting_client_is_a_call_only_while_it_carries_one() {
+    let mut driver = Driver::new();
+    for (at, event) in [
+        (0, Event::ManagerUp { manager: USER }),
+        (0, unit_appeared(USER, MEETING, MEETING_CGROUP)),
+        (10, task(6001, 9, "zoom", Some("/usr/bin/zoom"), MEETING_CGROUP, &[], None)),
+        // The scope names two candidates; the second one is installed.
+        (20, Event::DesktopInfo { entry: None }),
+        (30, Event::DesktopInfo { entry: Some(meeting_entry()) }),
+        (100, focus(1000, 6001, false)),
+    ] {
+        driver.feed(at, event);
+    }
+    // Running and looked at, but no stream: the client is no call.
+    driver.advance(3000);
+    let profile = driver.profile(&id(USER, MEETING));
+    assert_eq!(profile["identity"]["desktop_id"], "us.zoom.Zoom");
+    assert_eq!(profile["scenario"], serde_json::Value::Null, "the desktop id alone is no call");
+    assert_eq!(axis(&profile, "cpu"), "interactive");
+
+    // A communication stream makes it a call, once the definition has held
+    // for its dwell time.
+    driver.feed(3000, audio(11, 6001, AudioDirection::Capture, true, Some("Communication"), AudioState::Running));
+    driver.advance(3999);
+    assert_eq!(driver.profile(&id(USER, MEETING))["scenario"], serde_json::Value::Null, "still inside the dwell");
+    driver.advance(4000);
+    assert_eq!(driver.profile(&id(USER, MEETING))["scenario"], "video-call");
+}
+
+const BLENDER: &str = "app-gnome-blender-7001.scope";
+const BLENDER_CGROUP: &str = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-blender-7001.scope";
+
+/// A process of `name` that Steam launched with `appid` in its environment,
+/// focused and doing nothing else.
+fn steam_launched(unit: &str, cgroup: &str, name: &str, appid: &str) -> Driver {
+    let exe = format!("/usr/bin/{name}");
+    play(
+        vec![
+            (0, Event::ManagerUp { manager: USER }),
+            (0, unit_appeared(USER, unit, cgroup)),
+            (10, task(7001, 9, name, Some(&exe), cgroup, &[("SteamAppId", appid)], None)),
+            // Neither name is a desktop entry that is installed.
+            (20, Event::DesktopInfo { entry: None }),
+            (300, focus(1000, 7001, false)),
+        ],
+        |_| {},
+        4000,
+    )
+}
+
+#[test]
+fn steam_software_in_the_list_is_no_game() {
+    // Steam sells applications, not only games: the id says which
+    // application it is, and the game rule leaves the three shipped ids of
+    // the software list alone.
+    let driver = steam_launched(BLENDER, BLENDER_CGROUP, "blender", "365670");
+    let profile = driver.profile(&id(USER, BLENDER));
+    assert_eq!(profile["scenario"], serde_json::Value::Null);
+    assert_eq!(profile["identity"]["steam_appid"], "365670");
+    assert_eq!(
+        profile["evidence"],
+        serde_json::json!([
+            {"kind": "fallback", "rule": "io.kleinia.core/focused-interactive", "confidence": 0.6, "lanes": ["cpu"]},
+            {"kind": "fallback", "rule": "io.kleinia.core/io-none", "confidence": 0.9, "lanes": ["io"]},
+            {"kind": "fallback", "rule": "io.kleinia.core/mem-stable", "confidence": 0.5, "lanes": ["mem"]}
+        ]),
+        "no name rule names it, so only what it does counts"
+    );
+    assert_eq!(axis(&profile, "cpu"), "interactive", "the user looks at it");
+
+    // An application id the list does not name is a game.
+    let game = steam_launched(BLENDER, BLENDER_CGROUP, "blender", "730");
+    let profile = game.profile(&id(USER, BLENDER));
+    assert_eq!(profile["scenario"], "game");
+    assert_eq!(
+        profile["evidence"],
+        serde_json::json!([{
+            "kind": "name",
+            "rule": "io.kleinia.apps.games/steam-game",
+            "confidence": 0.95,
+            "lanes": ["cpu", "io", "mem", "scenario"]
+        }])
+    );
+}
+
+const LAUNCHED: &str = "app-gnome-cyberpunk2077-7002.scope";
+const LAUNCHED_CGROUP: &str = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-cyberpunk2077-7002.scope";
+
+#[test]
+fn a_process_a_game_launcher_started_is_a_game() {
+    let driver = play(
+        vec![
+            (0, Event::ManagerUp { manager: USER }),
+            (0, unit_appeared(USER, LAUNCHED, LAUNCHED_CGROUP)),
+            // umu stamps the id of the game on the environment of every task
+            // it started.
+            (
+                10,
+                task(7002, 9, "cyberpunk2077.exe", Some("/games/cyberpunk/cyberpunk2077.exe"), LAUNCHED_CGROUP, &[("UMU_ID", "umu-1091500")], None),
+            ),
+            // Neither the process name nor the executable is a desktop entry
+            // that is installed.
+            (20, Event::DesktopInfo { entry: None }),
+            (300, focus(1000, 7002, false)),
+        ],
+        |_| {},
+        4000,
+    );
+    let profile = driver.profile(&id(USER, LAUNCHED));
+    assert_eq!(profile["scenario"], "game");
+    assert_eq!(axis(&profile, "cpu"), "interactive");
+    assert_eq!(axis(&profile, "io"), "latency");
+    assert_eq!(axis(&profile, "mem"), "stable");
+    assert_eq!(
+        profile["evidence"],
+        serde_json::json!([{
+            "kind": "name",
+            "rule": "io.kleinia.apps.launchers/umu-game",
+            "confidence": 0.9,
+            "lanes": ["cpu", "io", "mem", "scenario"]
+        }])
+    );
 }
 
 const BUILD: &str = "session-2.scope";

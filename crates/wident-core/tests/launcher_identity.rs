@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Identity the game launchers stamp on the tasks they start: the variables
 //! umu, Heroic and Lutris set reach the identity view of the subject their
-//! task belongs to, so that a name rule can match them. Every name rule here
-//! is written for the test alone; no pack of the repository uses these
-//! attributes yet.
+//! task belongs to, so that a name rule can match them. The name rules here
+//! are written for the test alone: each names a scenario of its own, so that
+//! the scenario of a profile says which attribute was in the view. The pack
+//! of the repository that matches these attributes is rules.d/10-apps-launchers.json.
 
 mod support;
 

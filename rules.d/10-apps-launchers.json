@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "id": "io.kleinia.apps.launchers",
+  "apps": [
+    { "id": "umu-game", "match": { "umu_id": "!null" }, "scenario": "game", "profile": "interactive", "confidence": 0.9 },
+    { "id": "heroic-game", "match": { "heroic_app_name": "!null" }, "scenario": "game", "profile": "interactive", "confidence": 0.9 },
+    { "id": "lutris-game", "match": { "lutris_game_uuid": "!null" }, "scenario": "game", "profile": "interactive", "confidence": 0.9 }
+  ]
+}

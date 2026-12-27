@@ -38,9 +38,9 @@
   ],
   "scenarios": [
     { "id": "batch-compute" },
-    { "id": "video-call", "match": { "audio.role": ["Communication", "Phone"] }, "cpu": "interactive", "io": "latency", "confidence": 0.9, "dwell_ms": 1000 },
-    { "id": "audio-playback", "match": { "audio.role": "Music" }, "confidence": 0.9, "dwell_ms": 1000 },
-    { "id": "video-playback", "match_any": [ { "gpu.decode": ["active", "busy"] }, { "audio.role": "Movie" } ], "confidence": 0.8, "dwell_ms": 1000 },
+    { "id": "video-call", "match_any": [ { "audio.role": ["Communication", "Phone"] }, { "desktop_id": ["us.zoom.Zoom", "org.jitsi.JitsiMeet", "com.microsoft.Teams"], "audio.capturing": "true" } ], "cpu": "interactive", "io": "latency", "confidence": 0.9, "dwell_ms": 1000 },
+    { "id": "audio-playback", "match_any": [ { "audio.role": "Music" }, { "desktop_id": ["org.gnome.Decibels", "org.gnome.Music", "io.bassi.Amberol", "org.gnome.Rhythmbox3", "com.spotify.Client"], "audio.playback": "true" } ], "confidence": 0.9, "dwell_ms": 1000 },
+    { "id": "video-playback", "match_any": [ { "gpu.decode": ["active", "busy"] }, { "audio.role": "Movie" }, { "desktop_id": ["io.github.celluloid_player.Celluloid", "org.gnome.Totem", "org.mpv.Mpv", "org.videolan.VLC"], "audio.playback": "true" } ], "confidence": 0.8, "dwell_ms": 1000 },
     { "id": "game", "match_any": [ { "audio.role": "Game", "gpu.render": ["active", "busy"] }, { "fullscreen": "true", "gpu.render": "busy" } ], "profile": "interactive", "confidence": 0.85, "dwell_ms": 1000 }
   ],
   "fallbacks": [

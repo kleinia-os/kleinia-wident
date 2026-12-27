@@ -1,9 +1,0 @@
-{
-  "schema": 1,
-  "id": "io.kleinia.apps.media",
-  "apps": [
-    { "id": "video-players", "match": { "desktop_id": ["io.github.celluloid_player.Celluloid", "org.gnome.Totem", "org.mpv.Mpv", "org.videolan.VLC"] }, "scenario": "video-playback", "cpu": "interactive", "io": "latency", "confidence": 0.9 },
-    { "id": "music-players", "match": { "desktop_id": ["org.gnome.Decibels", "org.gnome.Music", "io.bassi.Amberol", "org.gnome.Rhythmbox3", "com.spotify.Client"] }, "scenario": "audio-playback", "cpu": "interactive", "io": "latency", "confidence": 0.85 },
-    { "id": "video-call-clients", "match": { "desktop_id": ["us.zoom.Zoom", "org.jitsi.JitsiMeet", "com.microsoft.Teams"] }, "scenario": "video-call", "cpu": "interactive", "io": "latency", "confidence": 0.85 }
-  ]
-}

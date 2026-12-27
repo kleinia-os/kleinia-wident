@@ -90,7 +90,7 @@
       "type": "string",
       "description": "An attribute name. Identity keys (first group, most specific first) may be used by any rule; behaviour, attention and device keys (second group) only by behaviour rules and scenario definitions.",
       "enum": [
-        "workload", "steam_appid", "gamemode", "flatpak_id", "desktop_id", "unit", "rpm", "exe", "title", "comm", "cmdline", "cgroup", "desktop_category", "agent_class", "launch",
+        "workload", "steam_appid", "umu_id", "store", "heroic_app_name", "heroic_app_source", "lutris_game_uuid", "gamemode", "flatpak_id", "desktop_id", "unit", "rpm", "exe", "title", "comm", "cmdline", "cgroup", "desktop_category", "agent_class", "launch",
         "attention", "fullscreen",
         "audio.role", "audio.category", "audio.playback", "audio.capturing",
         "gpu.render", "gpu.decode", "gpu.compute",

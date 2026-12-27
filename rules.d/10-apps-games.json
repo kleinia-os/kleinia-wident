@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "io.kleinia.apps.games",
   "apps": [
-    { "id": "steam-game", "match": { "steam_appid": "!null" }, "scenario": "game", "profile": "interactive", "confidence": 0.95 },
+    { "id": "steam-game", "match": { "steam_appid": "!~^(365670|280680|431730)$" }, "scenario": "game", "profile": "interactive", "confidence": 0.95 },
     { "id": "gamemoderun", "match": { "gamemode": "!null" }, "scenario": "game", "profile": "interactive", "confidence": 0.9 },
     { "id": "desktop-game", "match": { "desktop_category": "Game" }, "scenario": "game", "profile": "interactive", "confidence": 0.85 }
   ]
