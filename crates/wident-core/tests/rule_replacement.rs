@@ -6,6 +6,7 @@
 mod support;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use support::{id, task, unit_appeared, Driver, MS};
 use wident_core::Engine;
@@ -31,17 +32,23 @@ const PACK: &str = r#"
 }
 "#;
 
-/// A directory below the temporary directory that removes itself.
+/// A directory below the temporary directory that removes itself. Tests of
+/// one binary run in parallel, so every instance takes a path of its own:
+/// the process, a counter and the tag name it, and creating it must not
+/// find it there already.
 struct Scratch(PathBuf);
+
+/// Counts the scratch directories of this process.
+static SCRATCHES: AtomicU64 = AtomicU64::new(0);
 
 impl Scratch {
     fn new(tag: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "wident-core-test-{}-{tag}",
-            std::process::id()
+            "wident-core-test-{}-{}-{tag}",
+            std::process::id(),
+            SCRATCHES.fetch_add(1, Ordering::Relaxed)
         ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("the scratch directory is created");
+        std::fs::create_dir(&dir).expect("the scratch directory is created");
         Self(dir)
     }
 }
