@@ -998,12 +998,14 @@ impl Facts {
         thresholds: &Thresholds,
     ) -> Self {
         let mut identity = TaskIdentity::new();
+        let mut launcher = LauncherIdentity::default();
         let mut classes = BTreeSet::new();
         for task in &subject.tasks {
             let Some(record) = registry.tasks.get(task) else {
                 continue;
             };
             identity.observe(&record.comm, record.exe.as_deref(), &record.env, record.cmdline.as_deref());
+            launcher.observe(&record.env);
             if let Some(class) = agents.classes.get(&task.pid) {
                 classes.insert(*class);
             }
@@ -1030,6 +1032,7 @@ impl Facts {
             view.set(key::WORKLOAD, entry.workload.iter().map(String::as_str));
         }
         identity.write(&mut view);
+        launcher.write(&mut view);
         if let Some(flatpak_id) = &flatpak_id {
             view.set(key::FLATPAK_ID, [flatpak_id]);
         }
@@ -1086,6 +1089,55 @@ impl Facts {
             names_count,
             main_executable: registry.main_executable(subject),
         }
+    }
+}
+
+/// The identity a launcher stamps on the tasks it starts.
+///
+/// The values are sets, like the rest of the identity: a subject whose tasks
+/// were started by different launchers carries every value. A variable set to
+/// the empty text is no id and is skipped. `UMU_ID` and `GAMEID` name the
+/// same fact: the umu id is `UMU_ID` when it is set, and a `GAMEID` only when
+/// its value starts with `umu-`.
+#[derive(Debug, Default)]
+struct LauncherIdentity {
+    umu_ids: BTreeSet<String>,
+    stores: BTreeSet<String>,
+    heroic_names: BTreeSet<String>,
+    heroic_sources: BTreeSet<String>,
+    lutris_uuids: BTreeSet<String>,
+}
+
+impl LauncherIdentity {
+    /// Adds the variables one task carries.
+    fn observe(&mut self, env: &BTreeMap<String, String>) {
+        for (name, values) in [
+            ("STORE", &mut self.stores),
+            ("HEROIC_APP_NAME", &mut self.heroic_names),
+            ("HEROIC_APP_SOURCE", &mut self.heroic_sources),
+            ("LUTRIS_GAME_UUID", &mut self.lutris_uuids),
+        ] {
+            if let Some(value) = env.get(name).filter(|value| !value.is_empty()) {
+                values.insert(value.clone());
+            }
+        }
+        let umu_id = env
+            .get("UMU_ID")
+            .filter(|value| !value.is_empty())
+            .or_else(|| env.get("GAMEID").filter(|value| value.starts_with("umu-")));
+        if let Some(value) = umu_id {
+            self.umu_ids.insert(value.clone());
+        }
+    }
+
+    /// Writes every attribute into `view`; an attribute with no value is
+    /// left absent.
+    fn write(&self, view: &mut View) {
+        view.set(key::UMU_ID, self.umu_ids.iter().cloned());
+        view.set(key::STORE, self.stores.iter().cloned());
+        view.set(key::HEROIC_APP_NAME, self.heroic_names.iter().cloned());
+        view.set(key::HEROIC_APP_SOURCE, self.heroic_sources.iter().cloned());
+        view.set(key::LUTRIS_GAME_UUID, self.lutris_uuids.iter().cloned());
     }
 }
 

@@ -19,11 +19,15 @@
 //!
 //! # What is kept of the environment
 //!
-//! The environment is read whole and then cut down to the six variables that
-//! tell a workload apart: `SteamAppId`, `SteamGameId`, `FLATPAK_ID`,
-//! `GAMEMODERUNEXEC`, `container` and `podman_runtime`. Nothing else of it
-//! is kept, not even as a key. When a variable occurs twice, the first
-//! occurrence wins, as it does for `getenv`.
+//! The environment is read whole and then cut down to the variables that
+//! tell a workload apart: the storefront and sandbox markers `SteamAppId`,
+//! `SteamGameId` and `FLATPAK_ID`, the GameMode marker `GAMEMODERUNEXEC`, the
+//! container markers `container` and `podman_runtime`, and the launcher
+//! markers `UMU_ID`, `GAMEID`, `STORE`, `HEROIC_APP_NAME`,
+//! `HEROIC_APP_SOURCE` and `LUTRIS_GAME_UUID`. Nothing else of it is kept,
+//! not even as a key. When a variable occurs twice, the first occurrence
+//! wins, as it does for `getenv`. An empty value is kept as the empty text;
+//! it is the identity layer that makes no id of it.
 //!
 //! # The command line may hold secrets
 //!
@@ -108,13 +112,19 @@ const ENVIRON_LIMIT: usize = 1024 * 1024;
 /// Largest command line read: four kibibytes.
 const CMDLINE_LIMIT: usize = 4096;
 /// The only variables of an environment that are kept.
-const KEPT_ENVIRONMENT: [&str; 6] = [
+const KEPT_ENVIRONMENT: [&str; 12] = [
     "SteamAppId",
     "SteamGameId",
     "FLATPAK_ID",
     "GAMEMODERUNEXEC",
     "container",
     "podman_runtime",
+    "UMU_ID",
+    "GAMEID",
+    "STORE",
+    "HEROIC_APP_NAME",
+    "HEROIC_APP_SOURCE",
+    "LUTRIS_GAME_UUID",
 ];
 
 /// What one thread-group leader is.
@@ -644,6 +654,9 @@ mod tests {
             "PATH=/usr/bin\0HOME=/home/nobody\0SteamAppId=440\0SteamGameId=440\0",
             "FLATPAK_ID=org.gnome.Nautilus\0GAMEMODERUNEXEC=/usr/bin/gamescope -- -- \0",
             "container=podman\0podman_runtime=/usr/bin/crun\0SteamAppId=570\0",
+            "UMU_ID=umu-1091500\0GAMEID=umu-1091500\0STORE=steam\0",
+            "HEROIC_APP_NAME=Cyberpunk 2077\0HEROIC_APP_SOURCE=gog\0",
+            "LUTRIS_GAME_UUID=2f2e8ae4-1d6e-4a0f-9e4c-3c6a1d2b9f10\0",
             "BROKEN\0=empty-name\0LD_PRELOAD=/tmp/evil.so\0XDG_SESSION_TYPE=wayland\0",
         );
         let kept = filter_environ(environment.as_bytes());
@@ -654,6 +667,15 @@ mod tests {
             ("GAMEMODERUNEXEC".to_owned(), "/usr/bin/gamescope -- -- ".to_owned()),
             ("container".to_owned(), "podman".to_owned()),
             ("podman_runtime".to_owned(), "/usr/bin/crun".to_owned()),
+            ("UMU_ID".to_owned(), "umu-1091500".to_owned()),
+            ("GAMEID".to_owned(), "umu-1091500".to_owned()),
+            ("STORE".to_owned(), "steam".to_owned()),
+            ("HEROIC_APP_NAME".to_owned(), "Cyberpunk 2077".to_owned()),
+            ("HEROIC_APP_SOURCE".to_owned(), "gog".to_owned()),
+            (
+                "LUTRIS_GAME_UUID".to_owned(),
+                "2f2e8ae4-1d6e-4a0f-9e4c-3c6a1d2b9f10".to_owned(),
+            ),
         ]);
         assert_eq!(kept, expected);
     }

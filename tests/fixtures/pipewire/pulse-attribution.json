@@ -1,0 +1,56 @@
+[
+  {
+    "id": 60,
+    "type": "PipeWire:Interface:Client",
+    "info": {
+      "props": {
+        "application.name": "pipewire-pulse",
+        "application.process.id": 3600,
+        "pipewire.sec.pid": 3600,
+        "pipewire.sec.uid": 1000
+      }
+    }
+  },
+  {
+    "id": 61,
+    "type": "PipeWire:Interface:Node",
+    "info": {
+      "state": "running",
+      "props": {
+        "media.class": "Stream/Output/Audio",
+        "client.id": 60,
+        "media.role": "Game",
+        "application.name": "org.example.Player",
+        "application.process.id": 4711,
+        "application.process.user-id": 1000
+      }
+    }
+  },
+  {
+    "id": 62,
+    "type": "PipeWire:Interface:Client",
+    "info": {
+      "props": {
+        "application.name": "pipewire-pulse",
+        "application.process.id": 3600,
+        "pipewire.sec.pid": 3600,
+        "pipewire.sec.uid": 1000
+      }
+    }
+  },
+  {
+    "id": 63,
+    "type": "PipeWire:Interface:Node",
+    "info": {
+      "state": "running",
+      "props": {
+        "media.class": "Stream/Output/Audio",
+        "client.id": 62,
+        "media.role": "Game",
+        "application.name": "org.example.Other",
+        "application.process.id": 4712,
+        "application.process.user-id": 4242
+      }
+    }
+  }
+]

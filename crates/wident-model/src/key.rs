@@ -13,6 +13,21 @@
 pub const WORKLOAD: &str = "workload";
 /// `SteamAppId` from the environment of a task of the subject.
 pub const STEAM_APPID: &str = "steam_appid";
+/// `UMU_ID` from the environment of a task of the subject, or its `GAMEID`
+/// when that one starts with `umu-`: the id the umu launcher gave the game.
+pub const UMU_ID: &str = "umu_id";
+/// `STORE` from the environment of a task of the subject: the store the umu
+/// launcher took the game from.
+pub const STORE: &str = "store";
+/// `HEROIC_APP_NAME` from the environment of a task of the subject: the name
+/// of the game the Heroic launcher started.
+pub const HEROIC_APP_NAME: &str = "heroic_app_name";
+/// `HEROIC_APP_SOURCE` from the environment of a task of the subject: the
+/// store the Heroic launcher took the game from.
+pub const HEROIC_APP_SOURCE: &str = "heroic_app_source";
+/// `LUTRIS_GAME_UUID` from the environment of a task of the subject: the id
+/// the Lutris launcher gave the game.
+pub const LUTRIS_GAME_UUID: &str = "lutris_game_uuid";
 /// `GAMEMODERUNEXEC` from the environment of a task of the subject: the
 /// command GameMode was asked to run, present only for processes launched
 /// through `gamemoderun`.
@@ -47,9 +62,14 @@ pub const LAUNCH: &str = "launch";
 /// position of its most specific key; of two name rules that both match, the
 /// one using the more specific key wins, and two that share a position are
 /// reported as a conflict.
-pub const IDENTITY: [&str; 15] = [
+pub const IDENTITY: [&str; 20] = [
     WORKLOAD,
     STEAM_APPID,
+    UMU_ID,
+    STORE,
+    HEROIC_APP_NAME,
+    HEROIC_APP_SOURCE,
+    LUTRIS_GAME_UUID,
     GAMEMODE,
     FLATPAK_ID,
     DESKTOP_ID,
@@ -108,9 +128,14 @@ pub const PRESSURE_MEMORY: &str = "pressure.memory";
 pub const PRESSURE_IO: &str = "pressure.io";
 
 /// Every key a rule condition may use.
-pub const ALL: [&str; 32] = [
+pub const ALL: [&str; 37] = [
     WORKLOAD,
     STEAM_APPID,
+    UMU_ID,
+    STORE,
+    HEROIC_APP_NAME,
+    HEROIC_APP_SOURCE,
+    LUTRIS_GAME_UUID,
     GAMEMODE,
     FLATPAK_ID,
     DESKTOP_ID,

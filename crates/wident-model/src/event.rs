@@ -285,7 +285,9 @@ pub enum Event {
         cgroup: String,
         /// Whitelisted variables found in the task's environment; the only
         /// keys ever present are `SteamAppId`, `SteamGameId`, `FLATPAK_ID`,
-        /// `GAMEMODERUNEXEC`, `container` and `podman_runtime`.
+        /// `GAMEMODERUNEXEC`, `container`, `podman_runtime`, `UMU_ID`,
+        /// `GAMEID`, `STORE`, `HEROIC_APP_NAME`, `HEROIC_APP_SOURCE` and
+        /// `LUTRIS_GAME_UUID`.
         env: BTreeMap<String, String>,
         /// Command line. Held in memory for matching only.
         #[serde(skip_serializing, default)]

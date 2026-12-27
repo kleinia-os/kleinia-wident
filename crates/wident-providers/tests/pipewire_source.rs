@@ -58,6 +58,14 @@ const FIXTURE: &str = concat!(
     "/../../tests/fixtures/pipewire/kleinia-nodes.json"
 );
 
+/// The `pw-dump` of a session whose applications reach the daemon through
+/// `pipewire-pulse`: the node names the application, the client names the
+/// proxy.
+const PULSE_FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tests/fixtures/pipewire/pulse-attribution.json"
+);
+
 /// One object of a `pw-dump`.
 #[derive(Deserialize)]
 struct Dumped {
@@ -83,8 +91,32 @@ impl Dumped {
 }
 
 fn fixture() -> Vec<Dumped> {
-    let bytes = fs::read(FIXTURE).expect("the fixture exists");
+    dumped(FIXTURE)
+}
+
+/// The objects of the `pw-dump` at `path`.
+fn dumped(path: &str) -> Vec<Dumped> {
+    let bytes = fs::read(path).expect("the fixture exists");
     serde_json::from_slice(&bytes).expect("the fixture parses")
+}
+
+/// Feeds a `pw-dump` to a table, the clients before the nodes, and gives what
+/// was reported about each stream node.
+fn replay(objects: &[Dumped]) -> BTreeMap<u32, StreamFacts> {
+    let mut table = StreamTable::new();
+    for client in objects.iter().filter(|object| object.is_a("Client")) {
+        table.client_added(client.id, &client.props());
+    }
+    let mut reported = BTreeMap::new();
+    for node in objects.iter().filter(|object| object.is_a("Node")) {
+        table.node_added(node.id, &node.props());
+        for change in table.node_info(node.id, None, node.state()) {
+            if let Change::Audio { node, facts } = change {
+                reported.insert(node, facts);
+            }
+        }
+    }
+    reported
 }
 
 /// Reads properties the way `pw-dump` prints them: numbers and booleans are
@@ -240,6 +272,22 @@ fn the_pid_is_the_one_the_daemon_vouched_for() {
 }
 
 #[test]
+fn a_stream_of_a_pulse_client_belongs_to_the_application_its_node_names() {
+    let reported = replay(&dumped(PULSE_FIXTURE));
+    // The daemon vouched for the proxy; the node names the application,
+    // whose user is the one of the credentials. The application is what the
+    // stream belongs to, so that it is not counted for `pipewire-pulse`.
+    let facts = reported.get(&61).expect("the stream is reported");
+    assert_eq!(facts.pid, Some(4711));
+
+    // The node of the second stream names a process of another user than
+    // the one of the credentials. Such a claim is not followed: the stream
+    // stays with the process the daemon vouched for.
+    let facts = reported.get(&63).expect("the stream is reported");
+    assert_eq!(facts.pid, Some(3600));
+}
+
+#[test]
 fn an_update_keeps_the_properties_it_did_not_carry() {
     let mut table = StreamTable::new();
     no_change(table.client_added(34, &props(&[("pipewire.sec.pid", PropValue::Int(3369))])));
@@ -274,15 +322,13 @@ fn a_client_that_completes_later_makes_its_streams_be_reported_again() {
     // The registry announces a client with a few properties only; what
     // identifies its process comes with its info.
     no_change(table.client_added(74, &props(&[("pipewire.sec.uid", PropValue::Int(1000))])));
-    let mut node = playback(74);
-    node.insert("application.process.id".to_owned(), text("4711"));
-    no_change(table.node_added(75, &node));
-    // The node names its client, but the client does not know its process
-    // yet: the claim of the node is reported.
+    no_change(table.node_added(75, &playback(74)));
+    // The node names its client, but neither of them names a process yet:
+    // the stream is reported without one.
     let (node, facts) = audio(table.node_info(75, None, Some("running")));
-    assert_eq!((node, facts.pid), (75, Some(4711)));
+    assert_eq!((node, facts.pid), (75, None));
 
-    // What the daemon read replaces the claim.
+    // What the daemon read from the credentials is the process.
     let trusted = props(&[("pipewire.sec.pid", PropValue::Int(5150))]);
     let (node, facts) = audio(table.client_info(74, Some(&trusted)));
     assert_eq!((node, facts.pid), (75, Some(5150)));
@@ -290,9 +336,9 @@ fn a_client_that_completes_later_makes_its_streams_be_reported_again() {
     // An update that changes nothing reported is not passed on.
     no_change(table.client_info(74, Some(&props(&[("application.name", text("pw-cat"))]))));
 
-    // Without its client, the stream falls back to its own claim.
+    // Without its client, the stream has no process again.
     let (node, facts) = audio(table.client_removed(74));
-    assert_eq!((node, facts.pid), (75, Some(4711)));
+    assert_eq!((node, facts.pid), (75, None));
 }
 
 #[test]
@@ -472,6 +518,7 @@ fn the_app_id_is_the_one_a_portal_vouched_for() {
     let portal = props(&[("pipewire.access.portal.app_id", text("org.example.Player"))]);
     let from_client = ClientFacts {
         pid: Some(10),
+        uid: Some(1000),
         app_id: Some("org.example.Client".to_owned()),
     };
 
@@ -1416,8 +1463,8 @@ fn any_steps() -> impl Strategy<Value = Vec<Step>> {
 }
 
 fn any_client() -> impl Strategy<Value = ClientFacts> {
-    (any::<Option<u32>>(), any::<Option<String>>())
-        .prop_map(|(pid, app_id)| ClientFacts { pid, app_id })
+    (any::<Option<u32>>(), any::<Option<u32>>(), any::<Option<String>>())
+        .prop_map(|(pid, uid, app_id)| ClientFacts { pid, uid, app_id })
 }
 
 proptest! {

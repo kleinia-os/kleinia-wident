@@ -25,14 +25,20 @@ use wident_providers::procconn::{Connector, ProcEvent};
 use wident_providers::procfs::inspect;
 use wident_providers::{ReadMeter, monotonic_us};
 
-/// The six variables that are kept of an environment.
-const KEPT: [(&str, &str); 6] = [
+/// The variables that are kept of an environment.
+const KEPT: [(&str, &str); 12] = [
     ("SteamAppId", "440"),
     ("SteamGameId", "440"),
     ("FLATPAK_ID", "org.example.Game"),
     ("GAMEMODERUNEXEC", "/usr/bin/game --token hunter2"),
     ("container", "podman"),
     ("podman_runtime", "/usr/bin/crun"),
+    ("UMU_ID", "umu-1091500"),
+    ("GAMEID", "umu-1091500"),
+    ("STORE", "steam"),
+    ("HEROIC_APP_NAME", "Cyberpunk 2077"),
+    ("HEROIC_APP_SOURCE", "gog"),
+    ("LUTRIS_GAME_UUID", "2f2e8ae4-1d6e-4a0f-9e4c-3c6a1d2b9f10"),
 ];
 
 /// Where `sleep` of this system is.
@@ -181,7 +187,7 @@ fn is_exit_of(event: &ProcEvent, pid: u32) -> bool {
 }
 
 #[test]
-fn the_environment_of_a_child_keeps_only_the_six_variables() {
+fn the_environment_of_a_child_keeps_only_the_kept_variables() {
     let mut variables: Vec<(&str, &str)> = vec![
         ("HOME", "/home/nobody"),
         ("PATH", "/usr/bin"),
@@ -211,6 +217,24 @@ fn the_environment_of_a_child_keeps_only_the_six_variables() {
 }
 
 #[test]
+fn a_launcher_variable_set_to_nothing_is_kept_as_empty_text() {
+    // The environment is cut down by name only: an entry whose value is
+    // empty stays, as it does for every other kept variable, and it is the
+    // identity layer that makes no id of it. `GAMEID` is kept verbatim
+    // whatever it names; whether it names an umu id is decided there too.
+    let child = Sleeper::start(&[("UMU_ID", ""), ("STORE", ""), ("GAMEID", "570"), ("HOME", "/home/nobody")]);
+    let (facts, _) = inspected_after_exec(child.pid());
+    assert_eq!(
+        facts.env,
+        BTreeMap::from([
+            ("UMU_ID".to_owned(), String::new()),
+            ("STORE".to_owned(), String::new()),
+            ("GAMEID".to_owned(), "570".to_owned()),
+        ])
+    );
+}
+
+#[test]
 fn another_users_task_is_reported_without_what_may_not_be_read() {
     // Process 1 belongs to root. Its stat line and its cgroup are readable
     // by everyone; its executable and its environment only by root.
@@ -225,7 +249,7 @@ fn another_users_task_is_reported_without_what_may_not_be_read() {
     assert!(!facts.cgroup.is_empty());
     if is_root {
         // Root reads the environment; a container's init may well carry
-        // `container`, which is one of the six kept variables.
+        // `container`, which is one of the kept variables.
         assert!(facts.exe.is_some(), "root reads the executable of another user's task");
         assert!(facts.cmdline.is_some(), "root reads the command line of another user's task");
     } else {

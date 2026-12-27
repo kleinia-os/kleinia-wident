@@ -29,12 +29,25 @@
 //! object, so an update that carries one property leaves the others as they
 //! were.
 //!
-//! * `pid` is the `pipewire.sec.pid` of the client the node belongs to. The
-//!   daemon fills that property from the credentials of the connecting
-//!   socket, so an application cannot choose it. When the node has no known
-//!   client, or the client has none, the node's own
-//!   `application.process.id` is reported instead. A client that appears or
-//!   changes after its nodes makes the monitor report those nodes again.
+//! * `pid` is the process the stream belongs to. A node that names one with
+//!   `application.process.id` claims the process that created the stream: an
+//!   application that reaches the daemon through `pipewire-pulse` creates its
+//!   nodes from the proxy's process, so its client's `pipewire.sec.pid` is
+//!   the proxy while the node keeps naming the application. The claim is
+//!   followed unless the credentials of the client contradict it, i.e. when
+//!   the node's `application.process.user-id` and the client's
+//!   `pipewire.sec.uid` both exist and name different users: such a claim
+//!   would move the stream into a subject of another user, so it is not
+//!   followed, one warning line says so, and the stream stays with the
+//!   `pipewire.sec.pid` of the client. A claim that names the very process
+//!   the credentials vouch for is followed although the user ids differ,
+//!   since the process is the same either way. Without a claim, the client's
+//!   `pipewire.sec.pid` is the process, which the daemon fills from the
+//!   credentials of the connecting socket, so an application cannot choose
+//!   it; a node without a known client, or whose client names no credential
+//!   pid, is reported with the claim it makes, else with no process. A client
+//!   that appears or changes after its nodes makes the monitor report those
+//!   nodes again.
 //! * `app_id` is `pipewire.access.portal.app_id`, read from the node and,
 //!   failing that, from its client. Only a desktop portal sets it, for
 //!   connections it established on behalf of a sandboxed application.
@@ -122,11 +135,18 @@ const MEDIA_CATEGORY: &str = "media.category";
 const STREAM_IS_LIVE: &str = "stream.is-live";
 /// `client.id`: the id of the client a node was created through.
 const CLIENT_ID: &str = "client.id";
-/// `application.process.id`: the process an application says it is.
+/// `application.process.id`: the process an application says it created a
+/// stream from.
 const PROCESS_ID: &str = "application.process.id";
+/// `application.process.user-id`: the user an application says that process
+/// runs as.
+const PROCESS_USER_ID: &str = "application.process.user-id";
 /// `pipewire.sec.pid`: the process the daemon read from the credentials of a
 /// client's socket.
 const SEC_PID: &str = "pipewire.sec.pid";
+/// `pipewire.sec.uid`: the user the daemon read from the credentials of a
+/// client's socket.
+const SEC_UID: &str = "pipewire.sec.uid";
 /// `pipewire.access.portal.app_id`: the application id a desktop portal
 /// vouched for.
 const PORTAL_APP_ID: &str = "pipewire.access.portal.app_id";
@@ -310,6 +330,10 @@ pub struct ClientFacts {
     /// of the connecting socket, or `None` when the property is missing or
     /// does not name a process.
     pub pid: Option<u32>,
+    /// `pipewire.sec.uid`: the user the daemon read from the credentials of
+    /// the connecting socket, or `None` when the property is missing; a user
+    /// id is a number, and `0` is the one of root.
+    pub uid: Option<u32>,
     /// `pipewire.access.portal.app_id`: the application id a desktop portal
     /// vouched for, or `None` when the connection did not come through one.
     pub app_id: Option<String>,
@@ -319,6 +343,7 @@ pub struct ClientFacts {
 pub fn client_facts(props: &Props) -> ClientFacts {
     ClientFacts {
         pid: props.get(SEC_PID).and_then(process_id),
+        uid: props.get(SEC_UID).and_then(user_id),
         app_id: text(props, PORTAL_APP_ID),
     }
 }
@@ -328,8 +353,9 @@ pub fn client_facts(props: &Props) -> ClientFacts {
 pub struct StreamFacts {
     /// `media.class`, for example `Stream/Output/Audio`.
     pub media_class: String,
-    /// The process the stream belongs to: the `pipewire.sec.pid` of its
-    /// client, else the `application.process.id` of the node, else `None`.
+    /// The process the stream belongs to: the `application.process.id` of the
+    /// node unless the credentials of its client name another user, else the
+    /// `pipewire.sec.pid` of its client, else `None`.
     pub pid: Option<u32>,
     /// The application id a portal reported.
     pub app_id: Option<String>,
@@ -362,12 +388,22 @@ pub fn stream_facts(
     state: Option<&str>,
     client: Option<&ClientFacts>,
 ) -> Option<StreamFacts> {
+    facts_of(props, state, client, attributed_pid(props, client))
+}
+
+/// [`stream_facts`] with the attribution of the stream already derived from
+/// the same node and client: a caller that reports a claim it did not follow
+/// decides and reports from one derivation.
+fn facts_of(
+    props: &Props,
+    state: Option<&str>,
+    client: Option<&ClientFacts>,
+    attribution: Attribution,
+) -> Option<StreamFacts> {
     let media_class = text(props, MEDIA_CLASS)?;
     let direction = direction(media_class.strip_prefix("Stream/")?)?;
     Some(StreamFacts {
-        pid: client
-            .and_then(|client| client.pid)
-            .or_else(|| props.get(PROCESS_ID).and_then(process_id)),
+        pid: attribution.pid,
         app_id: text(props, PORTAL_APP_ID)
             .or_else(|| client.and_then(|client| client.app_id.clone())),
         role: text(props, MEDIA_ROLE),
@@ -403,6 +439,112 @@ fn process_id(value: &PropValue) -> Option<u32> {
         PropValue::Str(value) => value.parse().ok()?,
     };
     (pid != 0).then_some(pid)
+}
+
+/// A value read as the id of a user. `0` is the user id of root and is one
+/// like any other, so only a value that is not a decimal number is none.
+fn user_id(value: &PropValue) -> Option<u32> {
+    match value {
+        PropValue::Bool(_) => None,
+        PropValue::Int(value) => u32::try_from(*value).ok(),
+        PropValue::Str(value) => value.parse().ok(),
+    }
+}
+
+/// A process a node names for itself that the credentials of its client do
+/// not support, with the numbers the warning about it needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ContradictedClaim {
+    /// The process the node named.
+    process: u32,
+    /// The user the node named for that process.
+    claimed_user: u32,
+    /// The user the daemon read from the credentials of the client.
+    credential_user: u32,
+}
+
+/// The process a stream belongs to, and the claim that was not followed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Attribution {
+    /// The process the stream belongs to; `None` when neither the node nor
+    /// the credentials name one.
+    pid: Option<u32>,
+    /// The claim of the node that was not followed, when there was one.
+    contradicted: Option<ContradictedClaim>,
+}
+
+/// Derives the process a stream belongs to from what its node claims and what
+/// the credentials of its client say.
+///
+/// The claim of a node (`application.process.id`) is followed whenever the
+/// credentials do not contradict it. A client that reaches the daemon through
+/// `pipewire-pulse` creates its nodes from the proxy's process, so its
+/// `pipewire.sec.pid` is the proxy while the node keeps naming the
+/// application; following the claim is what attributes such a stream to the
+/// application.
+///
+/// The claim is not followed when the node's `application.process.user-id`
+/// and the client's `pipewire.sec.uid` both exist and name different users: a
+/// node must not pull a stream into a subject of another user. A claim that
+/// names the very process the credentials vouch for is followed although the
+/// two user ids disagree, since the process is the same either way.
+///
+/// Without a claim, and for every claim that was not followed, the stream
+/// belongs to the credential pid of the client. When neither names a process,
+/// the stream has none.
+fn attributed_pid(props: &Props, client: Option<&ClientFacts>) -> Attribution {
+    let Some(claimed) = props.get(PROCESS_ID).and_then(process_id) else {
+        return Attribution {
+            pid: client.and_then(|client| client.pid),
+            contradicted: None,
+        };
+    };
+    let Some((credential_pid, credential_user)) =
+        client.and_then(|client| client.pid.map(|pid| (pid, client.uid)))
+    else {
+        return Attribution {
+            pid: Some(claimed),
+            contradicted: None,
+        };
+    };
+    if claimed == credential_pid {
+        return Attribution {
+            pid: Some(claimed),
+            contradicted: None,
+        };
+    }
+    if let (Some(claimed_user), Some(credential_user)) =
+        (props.get(PROCESS_USER_ID).and_then(user_id), credential_user)
+    {
+        if claimed_user != credential_user {
+            return Attribution {
+                pid: Some(credential_pid),
+                contradicted: Some(ContradictedClaim {
+                    process: claimed,
+                    claimed_user,
+                    credential_user,
+                }),
+            };
+        }
+    }
+    Attribution {
+        pid: Some(claimed),
+        contradicted: None,
+    }
+}
+
+/// Reports a node whose claim of a process was not followed. The source has
+/// no logger of its own, so the line goes to the standard error stream the
+/// daemon was started with, in the `<N>` form systemd reads a journal
+/// priority from; it is a warning because the stream is attributed against
+/// what its node says.
+fn warn_contradicted_claim(claim: ContradictedClaim) {
+    eprintln!(
+        "<4>wident: the stream of process {} claims user {} while the credentials \
+         of its client name user {}; the stream stays with the process the daemon \
+         vouched for",
+        claim.process, claim.claimed_user, claim.credential_user
+    );
 }
 
 /// The direction a stream class gives, `class` being what follows
@@ -560,7 +702,8 @@ impl StreamTable {
     }
 
     /// Derives the facts of one node and reports them when they differ from
-    /// what was reported before.
+    /// what was reported before. A node whose claim of a process was not
+    /// followed is warned about at that moment, once per reported change.
     fn refresh(&mut self, node: u32) -> Vec<Change> {
         let Some(snapshot) = self.nodes.get(&node) else {
             return Vec::new();
@@ -571,15 +714,20 @@ impl StreamTable {
             .and_then(process_id)
             .and_then(|client| self.clients.get(&client))
             .map(client_facts);
-        let Some(facts) = stream_facts(
+        let attribution = attributed_pid(&snapshot.props, client.as_ref());
+        let Some(facts) = facts_of(
             &snapshot.props,
             snapshot.state.as_deref(),
             client.as_ref(),
+            attribution,
         ) else {
             return Vec::new();
         };
         if self.reported.get(&node) == Some(&facts) {
             return Vec::new();
+        }
+        if let Some(claim) = attribution.contradicted {
+            warn_contradicted_claim(claim);
         }
         self.reported.insert(node, facts.clone());
         vec![Change::Audio { node, facts }]
