@@ -4,10 +4,14 @@
 //! [`Inner`] owns everything the core remembers between two inputs: the
 //! subjects and their tasks, the sampling timers, what the sessions report
 //! about focus, windows and audio, and the caches of the desktop-entry and
-//! package lookups. It performs no I/O: it is driven by time-stamped events,
-//! it asks for data only through commands, and its only notion of time is
-//! the microsecond value every call receives. The engine of the crate root
-//! keeps the rule set and forwards every call here.
+//! package lookups. The one table that does not arrive through a command is
+//! the applications of executables ([`Applications`]), which the driver
+//! hands in: it names a subject whose unit name carries no desktop-entry
+//! id, and the core only reads it. Otherwise it performs no I/O: it is
+//! driven by time-stamped events, it asks for data only through commands,
+//! and its only notion of time is the microsecond value every call
+//! receives. The engine of the crate root keeps the rule set and forwards
+//! every call here.
 //!
 //! # Invariants
 //!
@@ -48,6 +52,9 @@
 //! sides of the change are re-evaluated.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fmt;
+use std::path::Path;
+use std::sync::Arc;
 
 use wident_model::{
     key, AgentClass, AgentInfo, Attention, AttentionState, AudioDirection, AudioState, AudioUsage,
@@ -100,6 +107,50 @@ fn us(milliseconds: u64) -> u64 {
 /// Microseconds to milliseconds, rounded down.
 fn ms(microseconds: u64) -> u64 {
     microseconds / 1000
+}
+
+/// What a published index says about one application: the desktop entry it
+/// is installed under and the categories of that entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Application {
+    /// Desktop-entry id without the `.desktop` suffix.
+    pub desktop_id: String,
+    /// `Categories` of the application, in the order the index gives them.
+    pub categories: Vec<String>,
+}
+
+/// The applications of executables, as a table the core asks.
+///
+/// The core reads no file: the driver builds the table from the AppStream
+/// catalogs of the machine when it starts and when it loads its rules again.
+/// The answers are held behind a function, so the core keeps no copy of a
+/// catalog. A core that was given no table — a replay, whose trace already
+/// carries what the run it replays answered — looks nothing up.
+#[derive(Clone)]
+pub struct Applications(Arc<dyn Fn(&str) -> Option<Application> + Send + Sync>);
+
+impl Applications {
+    /// A table whose answers come from `lookup`, which is given the file
+    /// name of an executable, without a directory in it.
+    pub fn new(lookup: impl Fn(&str) -> Option<Application> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(lookup))
+    }
+
+    /// The application of an executable file name.
+    fn application(&self, executable: &str) -> Option<Application> {
+        (self.0)(executable)
+    }
+}
+
+impl fmt::Debug for Applications {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Applications")
+    }
+}
+
+/// The file name of an executable path, which is what a catalog names.
+fn file_name(path: &str) -> Option<&str> {
+    Path::new(path).file_name()?.to_str()
 }
 
 /// How the sampling of a subject continues.
@@ -1295,6 +1346,8 @@ pub(crate) struct Inner {
     sessions: Sessions,
     agents: Agents,
     lookups: Lookups,
+    /// The applications of executables, when the driver handed a table in.
+    applications: Option<Applications>,
     timers: Timers,
     sources: BTreeMap<String, SourceStatus>,
     system: SystemScenario,
@@ -1306,6 +1359,13 @@ impl Inner {
     /// An engine that has seen no input.
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    /// Hands the core the applications of executables. From then on a
+    /// subject whose unit name names no installed desktop entry is named
+    /// after the program its tasks run.
+    pub(crate) fn set_applications(&mut self, applications: Applications) {
+        self.applications = Some(applications);
     }
 
     /// Raises `now_us` to the last time seen and returns it.
@@ -2525,10 +2585,62 @@ impl Inner {
         }
     }
 
+    /// Fills in the desktop entry of a subject whose name named no installed
+    /// one, from the applications of the executables its tasks run: the
+    /// executable of its main task first, then those of its other tasks. The
+    /// first application found provides the desktop-entry id and the
+    /// categories that go with it; of two tasks whose executable answers,
+    /// the one the task table lists first wins, which for two answers of one
+    /// subject is the same executable.
+    ///
+    /// The answer is kept in [`Subject::desktop`], where a desktop entry
+    /// found under the subject's own name also lives: it is published as the
+    /// identity of the subject and it takes part in [`Key`], so a subject
+    /// named this way reports the change a desktop entry would. A desktop
+    /// entry found under the subject's name still wins, because
+    /// [`Inner::advance_desktop`] puts it in place before this runs.
+    ///
+    /// Nothing happens without a table, and nothing happens twice: a subject
+    /// that has an entry keeps it. The lookup costs one pass over the tasks
+    /// of a subject that has no entry, and no allocation.
+    fn resolve_application(&mut self, id: &str) {
+        let Some(applications) = &self.applications else {
+            return;
+        };
+        let application = {
+            let Some(subject) = self.registry.subjects.get(id) else {
+                return;
+            };
+            if subject.desktop.is_some() {
+                return;
+            }
+            let main = self.registry.main_executable(subject);
+            let named = main.as_deref().and_then(file_name).and_then(|name| applications.application(name));
+            named.or_else(|| {
+                subject.tasks.iter().find_map(|task| {
+                    let name = self.registry.tasks.get(task)?.exe.as_deref().and_then(file_name)?;
+                    applications.application(name)
+                })
+            })
+        };
+        let Some(application) = application else {
+            return;
+        };
+        let Some(subject) = self.registry.subjects.get_mut(id) else {
+            return;
+        };
+        subject.desktop = Some(DesktopEntry {
+            desktop_id: application.desktop_id,
+            categories: application.categories,
+            workload: None,
+        });
+    }
+
     /// Re-evaluates a subject: rebuilds its view, proposes a value for every
     /// lane, publishes what is due, and reports a changed profile.
     fn evaluate(&mut self, rules: &RuleSet, id: &str, out: &mut Vec<Output>) {
         let now = self.now;
+        self.resolve_application(id);
         let Some(subject) = self.registry.subjects.get(id) else {
             return;
         };

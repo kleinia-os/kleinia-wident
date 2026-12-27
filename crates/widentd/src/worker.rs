@@ -2,9 +2,9 @@
 //! The worker thread: every file read the core asks for.
 //!
 //! The thread that owns the core never blocks, so all reading happens here:
-//! cgroup samples, process identity, GPU counters, desktop entries and the
-//! package database. Results come back as events through the queue, so the
-//! core sees them like everything else.
+//! cgroup samples, process identity, GPU counters, desktop entries, the
+//! AppStream catalogs and the package database. Results come back as events
+//! through the queue, so the core sees them like everything else.
 //!
 //! One read is much cheaper than a full one: when the process-events
 //! connector reports a fork, the child is still a copy of its parent, so its
@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use wident_model::{Command, DesktopEntry, Event, Manager, Source, TaskId};
 use wident_providers::{
     acb,
+    appstream::AppStreamIndex,
     cgroup,
     desktop::DesktopIndex,
     drm,
@@ -250,7 +251,8 @@ fn reload(shared: &Shared, reply: async_channel::Sender<Result<(), String>>) {
     let desktop = DesktopIndex::open(None, None, shared.meter.clone())
         .map(Arc::new)
         .map_err(|error| error.to_string());
-    shared.queue.push_control(Control::ReplaceRules { rules, rejected, desktop, reply });
+    let appstream = Arc::new(AppStreamIndex::open(&shared.appstream_dirs, shared.meter.clone()));
+    shared.queue.push_control(Control::ReplaceRules { rules, rejected, desktop, appstream, reply });
 }
 
 /// The child of a fork has its parent's identity until it execs.

@@ -37,11 +37,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use wident_core::{Engine, Output};
+use wident_core::{Application, Applications, Engine, Output};
 use wident_model::{Command, Event, Manager, PressureScope, RejectedPack, Resource, Source, SystemState, TaskId};
 use wident_providers::{
     acb,
     cgroup::{self, CgroupRoot},
+    appstream::AppStreamIndex,
     clock::{monotonic_us, Clock, MonotonicClock},
     desktop::DesktopIndex,
     drm::DrmFds,
@@ -241,6 +242,9 @@ pub struct Shared {
     pub desktop: Arc<Mutex<Option<Arc<DesktopIndex>>>>,
     /// Which package owns a file.
     pub rpm: RpmLookup,
+    /// The directories the AppStream catalogs are read from. They are read
+    /// by the worker, in the job that reads the rule packs, on every reload.
+    pub appstream_dirs: Vec<PathBuf>,
     /// Where agentfs is mounted, when it is.
     pub agentfs: Option<PathBuf>,
     /// The directories the rule packs are read from.
@@ -270,11 +274,13 @@ impl Shared {
         desktop: Option<Arc<DesktopIndex>>,
     ) -> Self {
         Self {
+        appstream_dirs: Vec<PathBuf>,
             clock: core.clock.clone(),
             meter: core.meter.clone(),
             desktop: Arc::new(Mutex::new(desktop)),
             status: Reporter::new(queue.clone(), core.clock.clone()),
             core,
+            appstream_dirs,
             queue,
             pidfds: Arc::new(Mutex::new(pidfds)),
             cgroup_root,
@@ -926,6 +932,11 @@ impl Main {
             log::log(
                 Level::Warning,
                 format_args!("the rule packs in force are kept; refused: {}", refused.join("; ")),
+        // The AppStream index was built by the worker with the packs, in the
+        // same job, so nothing is read here and the index that goes with
+        // this rule set is the one of the same reload.
+        report_appstream(&appstream);
+        lock(&self.shared.core.engine).set_applications(applications_of(appstream));
             );
             lock(&self.shared.core.rules).rejected = rejected;
             Err(format!("the rule packs in force are kept; refused: {}", refused.join("; ")))
@@ -1073,6 +1084,55 @@ pub fn run(options: Options) -> Result<(), RuntimeError> {
     match &agentfs {
         Ok(Some(_)) => {}
         Ok(None) => {
+/// Says what the AppStream catalogs hold: which of them could not be read
+/// and are skipped, and, when no catalog was found at all, which directories
+/// were searched. A machine without AppStream — a development host, say —
+/// has no catalogs, which is no error and leaves the index empty.
+fn report_appstream(index: &AppStreamIndex) {
+    for fault in index.problems() {
+        log::log(
+            Level::Error,
+            format_args!("an AppStream catalog cannot be read and is skipped: {fault}"),
+        );
+    }
+    if index.components() == 0 && index.catalogs().is_empty() {
+        let dirs: Vec<String> = index.directories().iter().map(|dir| dir.display().to_string()).collect();
+        log::log(
+            Level::Info,
+            format_args!(
+                "no AppStream catalog was found in {}; no application is named after its executable",
+                dirs.join(", ")
+            ),
+        );
+    } else if index.components() == 0 {
+        log::log(
+            Level::Warning,
+            format_args!("the {} AppStream catalogs that were read hold no component", index.catalogs().len()),
+        );
+    } else {
+        log::log(
+            Level::Info,
+            format_args!(
+                "{} AppStream components are known from {} catalogs",
+                index.components(),
+                index.catalogs().len()
+            ),
+        );
+    }
+}
+
+/// The applications of an AppStream index, as the core asks them: by the file
+/// name of an executable. The index stays in the daemon, and the core keeps
+/// no copy of the catalogs.
+fn applications_of(index: Arc<AppStreamIndex>) -> Applications {
+    Applications::new(move |executable| {
+        index.application_of(executable).map(|application| Application {
+            desktop_id: application.desktop_id.clone(),
+            categories: application.categories.clone(),
+        })
+    })
+}
+
             shared.status.missing(Source::Acb, "mount", "agentfs is not mounted; published agents are not known".to_owned());
         }
         Err(error) => {
@@ -1095,6 +1155,14 @@ pub fn run(options: Options) -> Result<(), RuntimeError> {
     let connector = subscribe(&shared, &poller)?;
     let bus = zbus::block_on(dbus::start(&options, shared.clone(), worker.jobs()))
         .map_err(|error| RuntimeError::new("the daemon cannot be reached over D-Bus", error))?;
+    // The catalogs are read once here, before the loop is up: nothing is
+    // waiting for an event yet, and the daemon serves with the index from
+    // its first event on. Reading them takes up to a second, so every later
+    // reading — the one a reload needs — happens on the worker with the
+    // packs instead of on the thread that owns the core.
+    let appstream = Arc::new(AppStreamIndex::open(&options.appstream_catalog_dirs(), meter.clone()));
+    report_appstream(&appstream);
+    lock(&core.engine).set_applications(applications_of(appstream));
     log::log(Level::Info, format_args!("started; {}", match &options.serving {
         Serving::System => "serving on the system bus".to_owned(),
         Serving::Address(address) => format!("serving on the bus at {address}"),
@@ -1104,6 +1172,7 @@ pub fn run(options: Options) -> Result<(), RuntimeError> {
     poller.add(shared.queue.fd(), KEY_QUEUE, READ).map_err(|error| RuntimeError::new("the queue cannot be watched", error))?;
     poller.add(shutdown.fd(), KEY_SIGNALS, READ).map_err(|error| RuntimeError::new("the termination signals cannot be watched", error))?;
     // Registering needs the descriptor only for the moment of the call,
+        options.appstream_catalog_dirs(),
     // so the watcher's own is borrowed under its lock.
     poller.add(lock(&shared.pidfds).fd(), KEY_PIDFDS, READ).map_err(|error| RuntimeError::new("the pid file descriptors cannot be watched", error))?;
 

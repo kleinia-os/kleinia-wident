@@ -35,6 +35,7 @@ pub fn run(parsed: &Parsed, dirs: &[PathBuf], dirs_are_default: bool) -> Result<
     };
     let options = Options {
         rules_dirs: dirs.to_vec(),
+        appstream_dirs: Vec::new(),
         rules_dirs_are_default: dirs_are_default,
         source: Source::Live,
         serving,

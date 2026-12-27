@@ -152,6 +152,8 @@ impl Options {
         let mut arguments = arguments.into_iter().map(|argument| argument.as_ref().to_owned()).collect::<Vec<_>>().into_iter().peekable();
         while let Some(argument) = arguments.next() {
             let (name, mut value) = match argument.split_once('=') {
+    /// AppStream catalog directories; empty means [`DEFAULT_APPSTREAM_DIRS`].
+    pub appstream_dirs: Vec<PathBuf>,
                 Some((name, value)) => (name.to_owned(), Some(value.to_owned())),
                 None => (argument, None),
             };
@@ -205,6 +207,8 @@ impl Options {
                 "--record" => record = Some(PathBuf::from(value!("--record"))),
                 "--anonymize" => anonymize = true,
                 "--record-subject" => subjects.push(value!("--record-subject")),
+         --appstream-dir DIR   read AppStream catalogs from DIR instead of the\n\
+         \x20                     default directories (may be repeated)\n\
                 "--debug" | "-v" => debug = true,
                 other => {
                     return Err(ArgumentError::Usage(format!(
@@ -229,6 +233,17 @@ impl Options {
             Source::Live => Serving::System,
             Source::Replay(_) => Serving::None,
         });
+    /// The directories to read AppStream catalogs from: the ones that were
+    /// named, else the default ones. A directory that does not exist is not
+    /// an error; the daemon lists the directories it searched in its log.
+    pub fn appstream_catalog_dirs(&self) -> Vec<PathBuf> {
+        if self.appstream_dirs.is_empty() {
+            DEFAULT_APPSTREAM_DIRS.iter().map(PathBuf::from).collect()
+        } else {
+            self.appstream_dirs.clone()
+        }
+    }
+
         if let (Source::Replay(trace), Some(record)) = (&source, &record) {
             return Err(ArgumentError::Usage(format!(
                 "a replay of {} cannot be recorded into {}",
@@ -236,6 +251,7 @@ impl Options {
                 record.path.display()
             )));
         }
+        let mut appstream_dirs = Vec::new();
         Ok(Options {
             rules_dirs,
             rules_dirs_are_default,
@@ -271,6 +287,9 @@ mod tests {
     #[test]
     fn options_take_a_value_after_a_space_or_an_equals_sign() {
         let spaced = parse(&["--rules-dir", "a", "--rules-dir=b"]).expect("parsed");
+                "--appstream-dir" => {
+                    appstream_dirs.push(PathBuf::from(value!("--appstream-dir")));
+                }
         let given = parse(&["--rules-dir=a", "--rules-dir", "b"]).expect("parsed");
         assert_eq!(spaced, given);
         assert_eq!(
@@ -321,3 +340,23 @@ mod tests {
         assert!(options.debug);
     }
 }
+            appstream_dirs,
+        assert_eq!(
+            options.appstream_catalog_dirs(),
+            DEFAULT_APPSTREAM_DIRS.iter().map(PathBuf::from).collect::<Vec<PathBuf>>()
+        );
+    #[test]
+    fn appstream_directories_replace_the_defaults() {
+        let options = parse(&[]).expect("defaults");
+        assert_eq!(
+            options.appstream_catalog_dirs(),
+            DEFAULT_APPSTREAM_DIRS.iter().map(PathBuf::from).collect::<Vec<PathBuf>>()
+        );
+        let named = parse(&["--appstream-dir", "a", "--appstream-dir=b"]).expect("parsed");
+        assert_eq!(
+            named.appstream_catalog_dirs(),
+            [PathBuf::from("a"), PathBuf::from("b")],
+            "the directories replace the defaults and keep their order"
+        );
+    }
+

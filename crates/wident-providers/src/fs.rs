@@ -50,6 +50,18 @@ impl ReadMeter {
         self.read(path, SMALL_LIMIT)
     }
 
+    /// Reads at most `limit` bytes of a file the caller has already opened,
+    /// counting one read plus the bytes returned, like
+    /// [`ReadMeter::read`]. The caller opens the file, which is how a source
+    /// that must not follow a symbolic link opens it.
+    pub fn read_opened(&self, mut file: impl Read, limit: usize) -> std::io::Result<Vec<u8>> {
+        let mut buffer = Vec::with_capacity(1024);
+        let read = (&mut file).take(limit as u64).read_to_end(&mut buffer)?;
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        self.bytes.fetch_add(read as u64, Ordering::Relaxed);
+        Ok(buffer)
+    }
+
     /// Files read so far.
     pub fn reads(&self) -> u64 {
         self.reads.load(Ordering::Relaxed)

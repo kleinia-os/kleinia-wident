@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<components origin="fedora" version="0.8">
+<component type="desktop">
+<id>algobox.desktop</id>
+<pkgname>algobox</pkgname>
+<name>Algobox</name>
+<name xml:lang="POSIX">AlgoBox</name>
+<name xml:lang="fr">AlgoBox</name>
+<name xml:lang="fr_FR">AlgoBox</name>
+<summary>Logiciel d'initiation à l'algorithmique</summary>
+<developer_name>Pascal Brachet</developer_name>
+<description><p>Logiciel d'initiation à l'algorithmique.</p></description>
+<icon type="cached" height="64" width="64">algobox.png</icon>
+<icon type="cached" height="128" width="128">algobox.png</icon>
+<categories>
+<category>Education</category>
+<category>Math</category>
+<category>Qt</category>
+<category>Science</category>
+</categories>
+<kudos>
+<kudo>HiDpiIcon</kudo>
+<kudo>ModernToolkit</kudo>
+</kudos>
+<mimetypes>
+<mimetype>application/x-algobox</mimetype>
+</mimetypes>
+<project_license>GPL-2.0-or-later</project_license>
+<url type="help">https://www.xm1math.net/algobox/doc.html</url>
+<url type="homepage">https://www.xm1math.net/algobox/index.html</url>
+<project_group>Qt</project_group>
+<screenshots>
+<screenshot type="default">
+<image type="source">https://www.xm1math.net/algobox/assets/img/algobox_top_orig.png</image>
+<image type="thumbnail" height="351" width="624">http://dl.fedoraproject.org/pub/alt/screenshots/f44/624x351/algobox-158582e26234b4a51199d675a7287baf.png</image>
+<image type="thumbnail" height="702" width="1248">http://dl.fedoraproject.org/pub/alt/screenshots/f44/1248x702/algobox-158582e26234b4a51199d675a7287baf.png</image>
+<image type="thumbnail" height="63" width="112">http://dl.fedoraproject.org/pub/alt/screenshots/f44/112x63/algobox-158582e26234b4a51199d675a7287baf.png</image>
+<image type="thumbnail" height="126" width="224">http://dl.fedoraproject.org/pub/alt/screenshots/f44/224x126/algobox-158582e26234b4a51199d675a7287baf.png</image>
+<image type="thumbnail" height="423" width="752">http://dl.fedoraproject.org/pub/alt/screenshots/f44/752x423/algobox-158582e26234b4a51199d675a7287baf.png</image>
+</screenshot>
+</screenshots>
+<content_rating type="oars-1.0"/>
+<releases>
+<release timestamp="1667088000" version="1.1.1">
+<description><p>Maintenance release</p></description>
+</release>
+<release timestamp="1636243200" version="1.1.0">
+<description><p>Maintenance release - Qt6 support</p></description>
+</release>
+</releases>
+<provides>
+<binary>algobox</binary>
+</provides>
+<launchable type="desktop-id">algobox.desktop</launchable>
+</component>
+<component priority="-1" type="codec">
+    <id>gstreamer-libav</id>
+    <pkgname>gstreamer1-libav</pkgname>
+    <metadata_license>CC0-1.0</metadata_license>
+    <name>GStreamer Multimedia Codecs - libav</name>
+    <summary>Multimedia playback for a large number of additional formats</summary>
+    <description>
+      <p>
+        This addon supports a large number of audio and video compression
+        formats through the use of the libav library.
+      </p>
+      <p>
+        These codecs can be used for encoding 40+ formats (MPEG, DivX, MPEG4,
+        AC3, DV, ...), decoding 90+ formats (AVI, MPEG, OGG, Matroska, ASF,
+        ...), demuxing 30+ formats, and handling colorspace conversion.
+        Some of these formats are patent encumbered.
+        Although patent encumbered formats like MP3 are sometimes a way of life
+        you should always try to produce and distribute content using free
+        formats like Ogg and Theora whenever possible.
+      </p>
+      <p>
+        A codec decodes audio and video for for playback or editing and is also
+        used for transmission or storage.
+        Different codecs are used in video-conferencing, streaming media and
+        video editing applications.
+      </p>
+    </description>
+    <icon type="stock">application-x-addon</icon>
+    <categories>
+      <category>Addons</category>
+      <category>Codecs</category>
+    </categories>
+    <keywords>
+      <keyword>AC-3</keyword>
+      <keyword>ASF</keyword>
+      <keyword>AVI</keyword>
+      <keyword>DivX</keyword>
+      <keyword>DV</keyword>
+      <keyword>Matroska</keyword>
+      <keyword>MPEG-1</keyword>
+      <keyword>MPEG-2</keyword>
+      <keyword>MPEG-4</keyword>
+      <keyword>OGG</keyword>
+    </keywords>
+    <project_license>LGPL-2.0</project_license>
+    <url type="homepage">https://gstreamer.freedesktop.org/</url>
+    <url type="missing">https://fedoraproject.org/wiki/Multimedia</url>
+  </component>
+<component type="desktop-application">
+    <id>dev.schlaubi.Tonbrett</id>
+    <name>Tonbrett</name>
+    <summary>Companion App for Discord Soundboard Bot</summary>
+    <project_license>MIT</project_license>
+    <description>
+      <p>Tonbrett is a companion app to play Sounds through a Discord Soundboard</p>
+    </description>
+    <developer id="dev.schlaubi">
+      <name>Michael Rittmeister</name>
+    </developer>
+    <launchable type="desktop-id">dev.schlaubi.Tonbrett.desktop</launchable>
+    <icon height="64" type="cached" width="64">dev.schlaubi.Tonbrett.png</icon>
+    <icon height="128" type="remote" width="128">https://dl.flathub.org/media/dev/schlaubi/Tonbrett/8a384827e6dbf676e38631e99e1eacf9/icons/128x128/dev.schlaubi.Tonbrett.png</icon>
+    <icon height="128" type="cached" width="128">dev.schlaubi.Tonbrett.png</icon>
+    <icon type="stock">dev.schlaubi.Tonbrett</icon>
+    <url type="homepage">https://github.com/DRSchlaubi/Tonbrett/</url>
+    <categories>
+      <category>Audio</category>
+    </categories>
+    <provides>
+      <binary>Tonbrett</binary>
+    </provides>
+    <screenshots>
+      <screenshot type="default">
+        <image height="2088" type="source" width="3840">https://dl.flathub.org/media/dev/schlaubi/Tonbrett/8a384827e6dbf676e38631e99e1eacf9/screenshots/image-1_orig.png</image>
+        <image height="678" type="thumbnail" width="1248">https://dl.flathub.org/media/dev/schlaubi/Tonbrett/8a384827e6dbf676e38631e99e1eacf9/screenshots/image-1_1248x678@1.png</image>
+        <image height="408" type="thumbnail" width="752">https://dl.flathub.org/media/dev/schlaubi/Tonbrett/8a384827e6dbf676e38631e99e1eacf9/screenshots/image-1_752x408@1.png</image>
+        <image height="339" type="thumbnail" width="624">https://dl.flathub.org/media/dev/schlaubi/Tonbrett/8a384827e6dbf676e38631e99e1eacf9/screenshots/image-1_624x339@1.png</image>
+        <image height="121" type="thumbnail" width="224">https://dl.flathub.org/media/dev/schlaubi/Tonbrett/8a384827e6dbf676e38631e99e1eacf9/screenshots/image-1_224x121@1.png</image>
+      </screenshot>
+    </screenshots>
+    <releases>
+      <release timestamp="1794355200" type="stable" version="3.3.3">
+        <url>https://github.com/DRSchlaubi/tonbrett/releases/tag/3.3.3</url>
+      </release>
+      <release timestamp="1769817600" type="stable" version="3.1.0"/>
+      <release timestamp="1763337600" type="stable" version="3.0.12"/>
+      <release timestamp="1760313600" type="stable" version="3.0.11"/>
+    </releases>
+    <content_rating type="oars-1.0"/>
+  <custom><value key="flathub::verification::verified">true</value>
+  <value key="flathub::verification::timestamp">1686768096</value>
+  <value key="flathub::verification::method">website</value>
+  <value key="flathub::verification::website">schlaubi.dev</value>
+  <value key="flathub::verification::login_is_organization">false</value>
+  <value key="flathub::build::build_log_url">https://builds.flathub.org/api/pipelines/5d580c4d-e9ba-451f-b7a8-d3c323d3792e/log_url</value>
+  </custom>
+    <bundle type="flatpak" runtime="org.freedesktop.Platform/x86_64/26.08" sdk="org.freedesktop.Sdk/x86_64/26.08">app/dev.schlaubi.Tonbrett/x86_64/stable</bundle>
+  </component>
+</components>

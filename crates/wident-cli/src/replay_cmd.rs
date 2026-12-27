@@ -57,6 +57,7 @@ fn serve(parsed: &Parsed, trace: &Path, dirs: &[PathBuf], dirs_are_default: bool
     let records = trace::read(trace).map_err(|error| Failure::Check(error.to_string()))?;
     let options = Options {
         rules_dirs: dirs.to_vec(),
+        appstream_dirs: Vec::new(),
         rules_dirs_are_default: dirs_are_default,
         source: Source::Replay(trace.to_path_buf()),
         serving,

@@ -17,7 +17,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::sync::{Arc, Mutex};
 
 use wident_model::{Event, RejectedPack};
-use wident_providers::desktop::DesktopIndex;
+use wident_providers::{appstream::AppStreamIndex, desktop::DesktopIndex};
 use wident_rules::RuleSet;
 
 use wident_providers::sink::EventSink;
@@ -36,8 +36,10 @@ pub enum Control {
         rejected: Vec<RejectedPack>,
         /// The desktop entries that were read, or why they could not be.
         desktop: Result<Arc<DesktopIndex>, String>,
-        /// Where the outcome is reported.
-        reply: async_channel::Sender<Result<(), String>>,
+        /// The AppStream index that was built with the packs.
+        appstream: Arc<AppStreamIndex>,
+        /// Where the outcome is reported, when somebody asked.
+        reply: Option<async_channel::Sender<Result<(), String>>>,
     },
 }
 
@@ -211,8 +213,9 @@ mod tests {
         let (rules, _) = RuleSet::builtin();
         let (first, _answers) = async_channel::bounded(1);
         let (second, _answers) = async_channel::bounded(1);
-        // The desktop entries are not read here: the message only carries
-        // them, and an error stands in for an index that was not built.
+        // The desktop entries and the AppStream index are not read here: the
+        // message only carries them, and an error stands in for a desktop
+        // index that was not built.
         let no_entries = |detail: &str| Err(detail.to_owned());
         queue.push_control(Control::ReplaceRules {
             rules,
@@ -223,6 +226,7 @@ mod tests {
         queue.push_control(Control::ReplaceRules {
             rules: RuleSet::builtin().0,
             rejected: Vec::new(),
+        let no_applications = || Arc::new(AppStreamIndex::default());
             desktop: no_entries("second"),
             reply: second,
         });

@@ -30,6 +30,7 @@
 //! [`ReadMeter`], which is how the overhead figures are collected.
 
 pub mod acb;
+pub mod appstream;
 pub mod cgroup;
 pub mod clock;
 pub mod desktop;

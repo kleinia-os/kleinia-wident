@@ -6,7 +6,9 @@
 //! that decides what gets published and when, and the system-wide dominant
 //! scenario. It performs no I/O of its own: it is driven by time-stamped
 //! [`Event`]s, it asks for data only through [`Command`]s, and its only
-//! notion of time is the microsecond value every call receives. That makes
+//! notion of time is the microsecond value every call receives. The one
+//! table handed in beside the events is [`Applications`], the applications
+//! of executables; a core that is given none looks nothing up. That makes
 //! it deterministic: the same event stream and the same rule set always
 //! produce the same outputs, whether the stream arrives live or from a
 //! trace.
@@ -55,6 +57,7 @@ use wident_model::{
 use wident_rules::{Hit, RuleSet, View};
 
 mod engine;
+pub use engine::{Application, Applications};
 
 pub mod identity;
 pub mod sampler;
@@ -123,6 +126,14 @@ impl Engine {
             rules,
             inner: engine::Inner::new(),
         }
+    }
+
+    /// Hands the core the applications of executables, which name a subject
+    /// whose unit name carries no desktop-entry id. The table is built by the
+    /// driver from the AppStream catalogs of the machine; a core that is
+    /// given none, which is what a replay does, looks nothing up.
+    pub fn set_applications(&mut self, applications: Applications) {
+        self.inner.set_applications(applications);
     }
 
     /// The rule set in effect.
