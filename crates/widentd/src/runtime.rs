@@ -15,10 +15,10 @@
 //!
 //! # Who keeps what
 //!
-//! The main thread is the only one to touch the poller and the pressure
-//! triggers. Everything shared with the other threads is in [`Shared`]:
-//! the queue, the core behind a lock, the task table and the table of the
-//! units' cgroups.
+//! The main thread is the only one to touch the poller, the pressure
+//! triggers and the watch on the users' rules directories. Everything shared
+//! with the other threads is in [`Shared`]: the queue, the core behind a
+//! lock, the task table and the table of the units' cgroups.
 //!
 //! # Nothing is invented when something ends
 //!
@@ -54,7 +54,6 @@ use wident_providers::{
     rpm::RpmLookup,
     ReadMeter,
 };
-use wident_rules::RuleSet;
 
 use crate::{
     dbus,
@@ -64,6 +63,7 @@ use crate::{
     record::Recorder,
     status::Reporter,
     stats::Stats,
+    watch::RulesWatch,
     worker::{Job, Worker},
 };
 
@@ -78,6 +78,8 @@ const KEY_CONNECTOR: u64 = (1 << 63) | 1;
 const KEY_PIDFDS: u64 = (1 << 63) | 2;
 /// Key of the termination signals.
 const KEY_SIGNALS: u64 = (1 << 63) | 3;
+/// Key of the change notifications of the users' rules directories.
+const KEY_RULES_FS: u64 = (1 << 63) | 4;
 
 /// How often the published agents are read when agentfs is mounted; the
 /// filesystem has no change notification.
@@ -240,11 +242,11 @@ pub struct Shared {
     /// The desktop entries, when they could be indexed. The worker swaps
     /// them when the rule packs are read again.
     pub desktop: Arc<Mutex<Option<Arc<DesktopIndex>>>>,
-    /// Which package owns a file.
-    pub rpm: RpmLookup,
     /// The directories the AppStream catalogs are read from. They are read
     /// by the worker, in the job that reads the rule packs, on every reload.
     pub appstream_dirs: Vec<PathBuf>,
+    /// Which package owns a file.
+    pub rpm: RpmLookup,
     /// Where agentfs is mounted, when it is.
     pub agentfs: Option<PathBuf>,
     /// The directories the rule packs are read from.
@@ -272,15 +274,15 @@ impl Shared {
         rules_dirs_are_default: bool,
         agentfs: Option<PathBuf>,
         desktop: Option<Arc<DesktopIndex>>,
+        appstream_dirs: Vec<PathBuf>,
     ) -> Self {
         Self {
-        appstream_dirs: Vec<PathBuf>,
             clock: core.clock.clone(),
             meter: core.meter.clone(),
             desktop: Arc::new(Mutex::new(desktop)),
+            appstream_dirs,
             status: Reporter::new(queue.clone(), core.clock.clone()),
             core,
-            appstream_dirs,
             queue,
             pidfds: Arc::new(Mutex::new(pidfds)),
             cgroup_root,
@@ -547,6 +549,7 @@ struct Main {
     triggers: TriggerSet,
     connector: Option<Connector>,
     worker: Worker,
+    watch: RulesWatch,
     outbox: Option<async_channel::Sender<Signal>>,
     recorder: Option<Recorder>,
     next_agents_us: Option<u64>,
@@ -560,6 +563,12 @@ impl Main {
         loop {
             self.fire_due_timers()?;
             let now = self.shared.clock.now_us();
+            if self.watch.take_reload(now) {
+                // The packs, the desktop entries and the AppStream catalogs
+                // are read on the worker thread; what it read and what is
+                // refused reaches the loop as a control message.
+                self.worker.submit(Job::Reload { reply: None });
+            }
             if self.agents_due(now) {
                 self.worker.submit(Job::ReadAgents);
             }
@@ -627,14 +636,16 @@ impl Main {
         }
     }
 
-    /// How long to wait: until the next core timer or the next reading of
-    /// the agents, rounded up to a whole millisecond. `None` when nothing
-    /// is pending, which is the state of an idle system.
+    /// How long to wait: until the next core timer, the next reading of the
+    /// agents or the reload a change of the rules directories asked for,
+    /// rounded up to a whole millisecond. `None` when nothing is pending,
+    /// which is the state of an idle system.
     fn next_wakeup(&self, now: u64) -> Option<Duration> {
         let timers = lock(&self.shared.core.engine).next_deadline_us();
         timers
             .into_iter()
             .chain(self.next_agents_us)
+            .chain(self.watch.due_us())
             .map(|deadline| deadline.saturating_sub(now))
             .min()
             .map(|micros| Duration::from_micros(micros.div_ceil(1_000) * 1_000))
@@ -650,6 +661,10 @@ impl Main {
             self.on_connector(now)?;
         } else if event.key == KEY_PIDFDS {
             self.on_pidfds();
+        } else if event.key == KEY_RULES_FS {
+            self.watch
+                .drain(now)
+                .map_err(|error| RuntimeError::new("the rules directories of the users cannot be watched", error))?;
         } else if event.key != KEY_QUEUE {
             if let Some(scope) = self.triggers.scope_of(event.key).cloned() {
                 if event.priority {
@@ -902,10 +917,26 @@ impl Main {
     }
 
     fn on_control(&mut self, control: Control) -> Result<(), RuntimeError> {
-        let Control::ReplaceRules { rules, rejected, desktop, reply } = control;
+        let Control::ReplaceRules { rules, rejected, desktop, appstream, reply } = control else {
+            // The users' sessions changed: what their rules directories hold
+            // is read again, and the ones that are followed move with them.
+            // Nothing is read here when the same users are followed still.
+            let now = self.shared.clock.now_us();
+            let users = crate::rules::session_users();
+            if users != self.watch.users() {
+                log::log(Level::Info, format_args!("the sessions of the users changed; their rule packs are read again"));
+            }
+            self.watch.set_users(users, now);
+            return Ok(());
+        };
         // The desktop entries are independent of the packs: whatever
         // became of them is looked up from now on, except when they could
         // not be read, in which case the ones in force stay.
+        // The AppStream index was built by the worker with the packs, in the
+        // same job, so nothing is read here and the index that goes with
+        // this rule set is the one of the same reload.
+        report_appstream(&appstream);
+        lock(&self.shared.core.engine).set_applications(applications_of(appstream));
         match desktop {
             Ok(index) => {
                 *lock(&self.shared.desktop) = Some(index);
@@ -932,18 +963,15 @@ impl Main {
             log::log(
                 Level::Warning,
                 format_args!("the rule packs in force are kept; refused: {}", refused.join("; ")),
-        // The AppStream index was built by the worker with the packs, in the
-        // same job, so nothing is read here and the index that goes with
-        // this rule set is the one of the same reload.
-        report_appstream(&appstream);
-        lock(&self.shared.core.engine).set_applications(applications_of(appstream));
             );
             lock(&self.shared.core.rules).rejected = rejected;
             Err(format!("the rule packs in force are kept; refused: {}", refused.join("; ")))
         };
         // A reply that cannot be delivered means the requester is gone;
         // there is nobody left to tell.
-        let _ = reply.try_send(outcome);
+        if let Some(reply) = reply {
+            let _ = reply.try_send(outcome);
+        }
         Ok(())
     }
 }
@@ -1008,7 +1036,7 @@ fn resource_name(resource: Resource) -> &'static str {
 /// derives every timer and every quantised level from those numbers, and
 /// a set without them must never enter service.
 fn core(rules_dirs: &[PathBuf], started: u64) -> Result<Arc<Core>, RuntimeError> {
-    let (rules, refused) = RuleSet::load(rules_dirs);
+    let (rules, refused) = crate::rules::load(rules_dirs);
     for pack in &refused {
         log::log(
             Level::Warning,
@@ -1056,34 +1084,6 @@ fn subscribe(shared: &Shared, poller: &Poller) -> Result<Option<Connector>, Runt
     Ok(Some(connected))
 }
 
-/// Runs the daemon as it was asked to.
-pub fn run(options: Options) -> Result<(), RuntimeError> {
-    // Before anything else, so that every thread inherits the mask.
-    let shutdown = Shutdown::arm().map_err(|error| RuntimeError::new("termination signals cannot be caught", error))?;
-    log::set_debug(options.debug);
-    let started = monotonic_us();
-
-    let core = core(&options.rule_dirs(), started)?;
-    let meter = core.meter.clone();
-    let cgroup_root =
-        cgroup::locate_root(&meter).map_err(|error| RuntimeError::new("the cgroup v2 filesystem cannot be found", error))?;
-    let pidfds = PidfdWatch::new().map_err(|error| RuntimeError::new("pid file descriptors cannot be watched", error))?;
-    let queue = Arc::new(Queue::new().map_err(|error| RuntimeError::new("the event queue cannot be created", error))?);
-    let agentfs = acb::mount_point(&meter);
-    let desktop = DesktopIndex::open(None, None, meter.clone()).map(Arc::new);
-    let shared = Arc::new(Shared::new(
-        core,
-        queue,
-        pidfds,
-        cgroup_root,
-        options.rules_dirs.clone(),
-        options.rules_dirs_are_default,
-        agentfs.as_ref().ok().cloned().flatten(),
-        desktop.as_ref().ok().cloned(),
-    ));
-    match &agentfs {
-        Ok(Some(_)) => {}
-        Ok(None) => {
 /// Says what the AppStream catalogs hold: which of them could not be read
 /// and are skipped, and, when no catalog was found at all, which directories
 /// were searched. A machine without AppStream — a development host, say —
@@ -1133,6 +1133,50 @@ fn applications_of(index: Arc<AppStreamIndex>) -> Applications {
     })
 }
 
+/// Runs the daemon as it was asked to.
+pub fn run(options: Options) -> Result<(), RuntimeError> {
+    // Before anything else, so that every thread inherits the mask.
+    let shutdown = Shutdown::arm().map_err(|error| RuntimeError::new("termination signals cannot be caught", error))?;
+    log::set_debug(options.debug);
+    let started = monotonic_us();
+
+    // The rules directories are watched before the packs are read, so that a
+    // pack written while the daemon starts is not missed between the reading
+    // and the watch. A daemon that cannot watch them would not load a pack a
+    // user writes until something else asked it to; there is no lesser answer
+    // to give, so it does not start.
+    let watch = RulesWatch::new(crate::rules::session_users())
+        .map_err(|error| RuntimeError::new("the rules directories of the users cannot be watched", error))?;
+    let core = core(&options.rule_dirs(), started)?;
+    let meter = core.meter.clone();
+    let cgroup_root =
+        cgroup::locate_root(&meter).map_err(|error| RuntimeError::new("the cgroup v2 filesystem cannot be found", error))?;
+    let pidfds = PidfdWatch::new().map_err(|error| RuntimeError::new("pid file descriptors cannot be watched", error))?;
+    let queue = Arc::new(Queue::new().map_err(|error| RuntimeError::new("the event queue cannot be created", error))?);
+    let agentfs = acb::mount_point(&meter);
+    let desktop = DesktopIndex::open(None, None, meter.clone()).map(Arc::new);
+    // The catalogs are read once here, before the loop is up: nothing is
+    // waiting for an event yet, and the daemon serves with the index from
+    // its first event on. Reading them takes up to a second, so every later
+    // reading — the one a reload needs — happens on the worker with the
+    // packs instead of on the thread that owns the core.
+    let appstream = Arc::new(AppStreamIndex::open(&options.appstream_catalog_dirs(), meter.clone()));
+    report_appstream(&appstream);
+    lock(&core.engine).set_applications(applications_of(appstream));
+    let shared = Arc::new(Shared::new(
+        core,
+        queue,
+        pidfds,
+        cgroup_root,
+        options.rules_dirs.clone(),
+        options.rules_dirs_are_default,
+        agentfs.as_ref().ok().cloned().flatten(),
+        desktop.as_ref().ok().cloned(),
+        options.appstream_catalog_dirs(),
+    ));
+    match &agentfs {
+        Ok(Some(_)) => {}
+        Ok(None) => {
             shared.status.missing(Source::Acb, "mount", "agentfs is not mounted; published agents are not known".to_owned());
         }
         Err(error) => {
@@ -1152,17 +1196,12 @@ fn applications_of(index: Arc<AppStreamIndex>) -> Applications {
     };
     let worker = Worker::start(shared.clone());
     let poller = Poller::new().map_err(|error| RuntimeError::new("the poller cannot be created", error))?;
+    poller
+        .add(watch.fd(), KEY_RULES_FS, READ)
+        .map_err(|error| RuntimeError::new("the rules directories of the users cannot be watched", error))?;
     let connector = subscribe(&shared, &poller)?;
     let bus = zbus::block_on(dbus::start(&options, shared.clone(), worker.jobs()))
         .map_err(|error| RuntimeError::new("the daemon cannot be reached over D-Bus", error))?;
-    // The catalogs are read once here, before the loop is up: nothing is
-    // waiting for an event yet, and the daemon serves with the index from
-    // its first event on. Reading them takes up to a second, so every later
-    // reading — the one a reload needs — happens on the worker with the
-    // packs instead of on the thread that owns the core.
-    let appstream = Arc::new(AppStreamIndex::open(&options.appstream_catalog_dirs(), meter.clone()));
-    report_appstream(&appstream);
-    lock(&core.engine).set_applications(applications_of(appstream));
     log::log(Level::Info, format_args!("started; {}", match &options.serving {
         Serving::System => "serving on the system bus".to_owned(),
         Serving::Address(address) => format!("serving on the bus at {address}"),
@@ -1172,7 +1211,6 @@ fn applications_of(index: Arc<AppStreamIndex>) -> Applications {
     poller.add(shared.queue.fd(), KEY_QUEUE, READ).map_err(|error| RuntimeError::new("the queue cannot be watched", error))?;
     poller.add(shutdown.fd(), KEY_SIGNALS, READ).map_err(|error| RuntimeError::new("the termination signals cannot be watched", error))?;
     // Registering needs the descriptor only for the moment of the call,
-        options.appstream_catalog_dirs(),
     // so the watcher's own is borrowed under its lock.
     poller.add(lock(&shared.pidfds).fd(), KEY_PIDFDS, READ).map_err(|error| RuntimeError::new("the pid file descriptors cannot be watched", error))?;
 
@@ -1184,6 +1222,7 @@ fn applications_of(index: Arc<AppStreamIndex>) -> Applications {
         triggers: TriggerSet::new(),
         connector,
         worker,
+        watch,
         outbox: bus.outbox(),
         recorder,
         next_agents_us,
@@ -1208,7 +1247,7 @@ mod tests {
         let cgroup_root = cgroup::locate_root(&core.meter).expect("the cgroup v2 filesystem");
         let pidfds = PidfdWatch::new().expect("pid file descriptors can be watched");
         let queue = Arc::new(Queue::new().expect("the event queue"));
-        Arc::new(Shared::new(core, queue, pidfds, cgroup_root, Vec::new(), false, None, None))
+        Arc::new(Shared::new(core, queue, pidfds, cgroup_root, Vec::new(), false, None, None, Vec::new()))
     }
 
     fn identity() -> TaskIdentity {
@@ -1301,13 +1340,13 @@ mod tests {
             clock,
             meter: Arc::new(ReadMeter::new()),
             stats: Arc::new(Stats::start(0)),
-            engine: Arc::new(Mutex::new(Engine::new(RuleSet::builtin().0))),
+            engine: Arc::new(Mutex::new(Engine::new(wident_rules::RuleSet::builtin().0))),
             rules: Mutex::new(RuleReports { rejected: Vec::new() }),
         });
         let cgroup_root = cgroup::locate_root(&core.meter).expect("the cgroup v2 filesystem");
         let pidfds = PidfdWatch::new().expect("pid file descriptors can be watched");
         let queue = Arc::new(Queue::new().expect("the event queue"));
-        Arc::new(Shared::new(core, queue, pidfds, cgroup_root, Vec::new(), false, None, None))
+        Arc::new(Shared::new(core, queue, pidfds, cgroup_root, Vec::new(), false, None, None, Vec::new()))
     }
 
     /// The loop of a daemon on `shared`, without a bus and without process
@@ -1320,6 +1359,7 @@ mod tests {
             poller: Poller::new().expect("the poller can be created"),
             triggers: TriggerSet::new(),
             connector: None,
+            watch: RulesWatch::new(Vec::new()).expect("inotify"),
             outbox: None,
             recorder: None,
             next_agents_us: None,

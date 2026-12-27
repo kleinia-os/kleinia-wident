@@ -33,10 +33,12 @@ pub mod options;
 pub mod queue;
 pub mod record;
 pub mod replay;
+mod rules;
 pub mod runtime;
 pub mod status;
 pub mod stats;
 pub mod users;
+mod watch;
 pub mod worker;
 
 pub use options::{Options, PROGRAM};

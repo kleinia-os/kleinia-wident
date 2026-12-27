@@ -35,7 +35,6 @@ use wident_providers::{
     rpm::RpmError,
     sink::EventSink,
 };
-use wident_rules::RuleSet;
 
 use crate::log::{self, Level};
 use crate::queue::Control;
@@ -63,10 +62,12 @@ pub enum Job {
     },
     /// Read the published agents.
     ReadAgents,
-    /// Read the rule packs again; the outcome goes to `reply`.
+    /// Read the rule packs, the desktop entries and the AppStream catalogs
+    /// again; the outcome goes to `reply`, when somebody asked for the
+    /// reading.
     Reload {
         /// Where the outcome is reported.
-        reply: async_channel::Sender<Result<(), String>>,
+        reply: Option<async_channel::Sender<Result<(), String>>>,
     },
     /// Finish the job in hand and end the thread.
     Stop,
@@ -243,11 +244,14 @@ fn handle(shared: &Shared, job: Job, rpm: &mut RpmBatch) {
     }
 }
 
-/// Reads the rule packs and the desktop entries again, and leaves the
-/// decision to the thread that owns the core: a rule set with refused packs
-/// is not put in force there.
-fn reload(shared: &Shared, reply: async_channel::Sender<Result<(), String>>) {
-    let (rules, rejected) = RuleSet::load(&shared.rule_dirs());
+/// Reads the rule packs, the desktop entries and the AppStream catalogs
+/// again, and leaves the decision to the thread that owns the core: a rule
+/// set with refused packs is not put in force there. The three readings are
+/// one job, so that what reaches the core together is one reload: reading
+/// the catalogs takes up to a second, and doing it on the thread that owns
+/// the core would hold every event back for that long.
+fn reload(shared: &Shared, reply: Option<async_channel::Sender<Result<(), String>>>) {
+    let (rules, rejected) = crate::rules::load(&shared.rule_dirs());
     let desktop = DesktopIndex::open(None, None, shared.meter.clone())
         .map(Arc::new)
         .map_err(|error| error.to_string());

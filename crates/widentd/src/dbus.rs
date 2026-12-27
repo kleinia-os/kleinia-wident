@@ -4,13 +4,17 @@
 //! Bus name `io.kleinia.Wident`, object `/io/kleinia/Wident`, interface
 //! `io.kleinia.Classify1`.
 //!
-//! * `ListSubjects`, `GetProfile`, `GetSystemState`, `GetStats` and
-//!   `Resolve` are read-only and open to every user through the bus policy.
+//! * `ListSubjects`, `ListScenarios`, `GetProfile`, `GetSystemState`,
+//!   `GetStats` and `Resolve` are read-only and open to every user through
+//!   the bus policy.
 //! * `Reload` reads the rule packs again. Only root may call it: the bus
 //!   policy does not list it for others, and the daemon checks the caller
 //!   itself as well. A reload that refuses any pack keeps the rule packs in
 //!   force and answers with the error, so a broken pack never replaces a
-//!   working set.
+//!   working set. The daemon reads the packs by itself as well, when the
+//!   sessions change and when a user's rules directory changes; `Reload`
+//!   covers what those notifications cannot see, such as a pack installed
+//!   into a system directory.
 //! * `ProfileChanged`, `SubjectRemoved` and `SystemChanged` are emitted only
 //!   when a published value changes.
 //!
@@ -322,6 +326,15 @@ impl Classify {
         encode(&profile)
     }
 
+    /// Every declared scenario with the id of the pack that declares it, as
+    /// `(scenario, pack)` pairs. A scenario declared by several packs has one
+    /// pair per pack, and the pairs are in load order. Scenarios a user
+    /// declared in their own rules directory are listed like any other; what
+    /// they conclude still applies to that user's subjects only.
+    fn list_scenarios(&self) -> Vec<(String, String)> {
+        lock(&self.core.engine).rules().scenario_declarations()
+    }
+
     /// Reads the rule packs and the desktop entries again. Needs root.
     async fn reload(
         &self,
@@ -345,7 +358,7 @@ impl Classify {
             .as_ref()
             .ok_or_else(|| zbus::fdo::Error::NotSupported("nothing can be reloaded now".to_owned()))?;
         let (reply, answer) = async_channel::bounded(1);
-        jobs.submit(Job::Reload { reply })
+        jobs.submit(Job::Reload { reply: Some(reply) })
             .map_err(|_| zbus::fdo::Error::Failed("the daemon is shutting down".to_owned()))?;
         match answer.recv().await {
             Ok(Ok(())) => Ok(()),
@@ -477,9 +490,47 @@ fn put(stats: &mut HashMap<String, OwnedValue>, key: &str, value: Value<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runtime::{Core, RuleReports};
     use crate::stats::Stats;
     use wident_model::{Event, Manager};
-    use wident_providers::{procfs::InspectReads, ReadMeter};
+    use wident_providers::{clock::MonotonicClock, procfs::InspectReads, ReadMeter};
+    use wident_rules::RuleSet;
+
+    /// The interface with the rule set of a daemon that read no pack beyond
+    /// the built-in core.
+    fn interface(rules: RuleSet) -> Classify {
+        Classify {
+            core: Arc::new(Core {
+                clock: Arc::new(MonotonicClock),
+                meter: Arc::new(ReadMeter::new()),
+                stats: Arc::new(Stats::start(0)),
+                engine: Arc::new(Mutex::new(wident_core::Engine::new(rules))),
+                rules: Mutex::new(RuleReports { rejected: Vec::new() }),
+            }),
+            desktop: Arc::new(Mutex::new(None)),
+            jobs: None,
+        }
+    }
+
+    #[test]
+    fn every_declared_scenario_is_listed_with_the_pack_that_declared_it() {
+        let (rules, rejected) = RuleSet::builtin();
+        assert!(rejected.is_empty(), "{rejected:?}");
+        let expected = rules.scenario_declarations();
+        let listed = interface(rules).list_scenarios();
+        assert!(!listed.is_empty(), "the built-in core pack declares scenarios");
+        assert_eq!(listed, expected, "the method answers what the rule set declares");
+        for (scenario, pack) in &listed {
+            assert!(!scenario.is_empty(), "a scenario has a name");
+            assert_eq!(pack, "io.kleinia.core", "the built-in core pack declares it");
+        }
+    }
+
+    #[test]
+    fn the_interface_version_follows_the_schema_version() {
+        assert_eq!(SCHEMA_VERSION, 2, "ListScenarios is part of version 2");
+        assert_eq!(interface(RuleSet::builtin().0).schema_version(), SCHEMA_VERSION);
+    }
 
     #[test]
     fn every_figure_comes_out_under_its_key() {

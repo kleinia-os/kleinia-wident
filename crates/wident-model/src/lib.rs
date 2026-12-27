@@ -56,7 +56,9 @@ pub use subject::Manager;
 /// Version of every JSON document this crate defines: profiles, system
 /// state and the rule-pack format. It is bumped whenever an axis vocabulary,
 /// a profile key or a merge rule changes in a way consumers must notice.
-pub const SCHEMA_VERSION: u32 = 1;
+///
+/// Version 2 added `ListScenarios` to the daemon's interface.
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// A vocabulary whose values are part of the consumer contract.
 ///

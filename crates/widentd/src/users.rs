@@ -15,6 +15,10 @@
 //! user is logged in. The pause matters: a bus that is reached and fails at
 //! once would be reached again at once, for good. What is wrong is kept as
 //! a cause under the user's key and forgotten when the user logs out.
+//!
+//! A change of the set of users with a session is also handed to the loop
+//! that owns the core: the rule packs of a user belong to that user's
+//! sessions, so what appeared is read and what ended is dropped.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -36,6 +40,7 @@ use zbus::message::{Message, Type};
 
 use crate::{
     log::{self, Level},
+    queue::Control,
     runtime::Shared,
 };
 
@@ -261,6 +266,13 @@ pub async fn manage(
             Poll::Pending
         })
         .await;
+        // The rules of a user belong to the sessions of that user: a session
+        // that appeared may bring packs, one that ended takes them away, and
+        // the loop that reads the packs watches them from now on. What the
+        // set of users comes to is compared there, so an event that adds a
+        // second session of a user known already costs nothing.
+        let sessions_changed =
+            matches!(&next, Next::Event(Some(SessionEvent::Sync(_) | SessionEvent::Added(_) | SessionEvent::Removed(_))));
         match next {
             Next::Stopped | Next::Event(None) => return,
             Next::Tick => {
@@ -329,6 +341,9 @@ pub async fn manage(
                     user.link = None;
                 }
             }
+        }
+        if sessions_changed {
+            shared.queue.push_control(Control::SessionsChanged);
         }
     }
 }

@@ -24,11 +24,15 @@ use wident_providers::sink::EventSink;
 
 /// A message for the thread that owns the core.
 pub enum Control {
-    /// The rule packs and the desktop entries were read again. The core is
-    /// to be driven by `rules` from now on; when `rejected` is not empty
-    /// the rule set in force is kept instead and the error is the answer.
-    /// The desktop entries are swapped whatever became of the packs, unless
-    /// they could not be read. The answer goes to `reply`.
+    /// The rule packs, the desktop entries and the AppStream catalogs were
+    /// read again. The core is to be driven by `rules` from now on; when
+    /// `rejected` is not empty the rule set in force is kept instead and the
+    /// error is the answer. The desktop entries are swapped whatever became
+    /// of the packs, unless they could not be read. The three readings are
+    /// one reload and travel together, so the rule set in force and the
+    /// table an executable name is resolved through always come from the
+    /// same reading. The answer goes to `reply`, when a caller asked for the
+    /// reading.
     ReplaceRules {
         /// The rule set that was read.
         rules: RuleSet,
@@ -41,6 +45,11 @@ pub enum Control {
         /// Where the outcome is reported, when somebody asked.
         reply: Option<async_channel::Sender<Result<(), String>>>,
     },
+    /// The set of users with a session changed, so the rule packs of the
+    /// users who appeared and of those who ended are to be loaded and
+    /// dropped. The loop reads the session list again and follows the rules
+    /// directories it finds.
+    SessionsChanged,
 }
 
 /// What one drain takes out of the queue.
@@ -217,18 +226,20 @@ mod tests {
         // message only carries them, and an error stands in for a desktop
         // index that was not built.
         let no_entries = |detail: &str| Err(detail.to_owned());
+        let no_applications = || Arc::new(AppStreamIndex::default());
         queue.push_control(Control::ReplaceRules {
             rules,
             rejected: Vec::new(),
             desktop: no_entries("first"),
-            reply: first,
+            appstream: no_applications(),
+            reply: Some(first),
         });
         queue.push_control(Control::ReplaceRules {
             rules: RuleSet::builtin().0,
             rejected: Vec::new(),
-        let no_applications = || Arc::new(AppStreamIndex::default());
             desktop: no_entries("second"),
-            reply: second,
+            appstream: no_applications(),
+            reply: Some(second),
         });
         let mut seen = Vec::new();
         poller

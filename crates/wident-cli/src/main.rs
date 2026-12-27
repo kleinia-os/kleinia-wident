@@ -4,6 +4,7 @@
 //! * `lint` checks rule packs.
 //! * `record` observes the system as the daemon does and writes a trace.
 //! * `replay` feeds a trace to the core, measures it, or serves it.
+//! * `scenarios` prints the scenes the rule packs declare.
 //! * `show`, `stats`, `resolve` and `reload` talk to the daemon over D-Bus.
 //!
 //! The exit code is 0 when what was asked succeeded, 1 when it was done and
@@ -15,6 +16,7 @@ mod client;
 mod lint;
 mod record;
 mod replay_cmd;
+mod scenarios;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -27,6 +29,7 @@ use widentd::options::{existing_rule_dirs, DEFAULT_RULES_DIRS};
 const USAGE: &str = "usage: wident COMMAND [OPTION]...\n\
                      \n\
                      \x20 lint      check rule packs without a running system\n\
+                     \x20 scenarios print the scenes the rule packs declare\n\
                      \x20 record    observe the system and write a trace\n\
                      \x20 replay    feed a trace to the core, measure it or serve it\n\
                      \x20 show      print the profiles the daemon publishes\n\
@@ -86,6 +89,7 @@ fn main() -> ExitCode {
 fn dispatch(command: &str, rest: &[String], out: &mut dyn Write) -> Result<(), Failure> {
     let usage = match command {
         "lint" => lint::USAGE,
+        "scenarios" => scenarios::SCENARIOS,
         "record" => record::USAGE,
         "replay" => replay_cmd::USAGE,
         "show" => client::SHOW,
@@ -123,6 +127,11 @@ fn dispatch(command: &str, rest: &[String], out: &mut dyn Write) -> Result<(), F
             )?;
             let (dirs, default) = rule_dirs(&parsed);
             replay_cmd::run(&parsed, &existing_rule_dirs(&dirs, default), default, out)
+        }
+        "scenarios" => {
+            let parsed = read(rest, &["--rules-dir"], &["--json"])?;
+            let (dirs, default) = rule_dirs(&parsed);
+            scenarios::run(&parsed, &existing_rule_dirs(&dirs, default), out)
         }
         "show" => client::show(&read(rest, &["--bus-address"], &["--json"])?, out),
         "stats" => client::stats(&read(rest, &["--bus-address"], &["--json"])?, out),

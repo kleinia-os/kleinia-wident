@@ -39,6 +39,16 @@
       <arg type="s" direction="out"/>
     </method>
     <!--
+     Every declared scenario with the id of the pack that declares it, as
+     `(scenario, pack)` pairs. A scenario declared by several packs has one
+     pair per pack, and the pairs are in load order. Scenarios a user
+     declared in their own rules directory are listed like any other; what
+     they conclude still applies to that user's subjects only.
+     -->
+    <method name="ListScenarios">
+      <arg type="a(ss)" direction="out"/>
+    </method>
+    <!--
      Reads the rule packs and the desktop entries again. Needs root.
      -->
     <method name="Reload">
