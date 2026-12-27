@@ -11,6 +11,15 @@ on:
     - cron: '0 3 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: read
+  packages: write   # publish the artifact image with the workflow token
+
+env:
+  # Artifact registry: a repo variable points this at the internal registry,
+  # unset means ghcr.io under the repository owner.
+  KLN_REGISTRY: ${{ vars.KLN_REGISTRY || format('ghcr.io/{0}', github.repository_owner) }}
+
 jobs:
   build-test-package:
     if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
@@ -35,6 +44,22 @@ jobs:
         run: just test
       - name: just package
         run: just package
+      # The RPM-carrier image built and pushed here is what the kleinia
+      # assembly repo consumes (its artifacts.yml -> localhost/wident:pin).
+      - name: Build RPM-carrier OCI artifact image
+        run: just artifact
+      - name: Push artifact image
+        env:
+          KLN_REGISTRY_USER: ${{ secrets.KLN_REGISTRY_USER }}
+          KLN_REGISTRY_PASSWORD: ${{ secrets.KLN_REGISTRY_PASSWORD }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/push.sh
+      - name: Upload RPMs
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpms
+          path: build-out/*.rpm
+          if-no-files-found: error
 
   # A rule pack that is wrong must be refused, here as in the daemon: by the
   # schema, by an independent validator, and with the reason.
