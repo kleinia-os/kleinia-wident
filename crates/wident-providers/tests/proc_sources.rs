@@ -22,7 +22,7 @@ use common::skip_if;
 use wident_providers::drm;
 use wident_providers::pidfd::{PidfdWatch, WatchId};
 use wident_providers::procconn::{Connector, ProcEvent};
-use wident_providers::procfs::inspect;
+use wident_providers::procfs::{inspect, inspect_counted};
 use wident_providers::{ReadMeter, monotonic_us};
 
 /// The variables that are kept of an environment.
@@ -118,10 +118,13 @@ fn wait_until_zombie(pid: u32, threads: u32) -> bool {
 }
 
 /// Reads a task of this user until its command line is there, for at most
-/// five seconds, and gives the last read with its meter. For a moment
-/// during its `execve` a task has its new name already and an empty
-/// command line, so the first read of a process that was just started may
-/// have no command line.
+/// five seconds, and gives the last read with its meter. For a moment during
+/// its `execve` a task has its new name and its new command line already and
+/// its environment not yet, so the loop waits for the command line as the
+/// sign that the exec is over. The environment is not waited for here: the
+/// inspection itself reads it again while it comes back empty, for a short
+/// bounded while, so the environment of the read that is returned is the one
+/// the task was started with.
 fn inspected_after_exec(pid: u32) -> (wident_providers::procfs::TaskFacts, ReadMeter) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -213,7 +216,15 @@ fn the_environment_of_a_child_keeps_only_the_kept_variables() {
         .collect();
     assert_eq!(facts.env, kept, "nothing else of the environment is kept");
     assert!(facts.pidfd.is_none(), "no pid file descriptor was asked for");
-    assert_eq!(meter.reads(), 4, "stat, cgroup, environ and cmdline");
+    // stat, cgroup, environ and cmdline: four files, and the executable
+    // link is not one of them. The environment is read again while it comes
+    // back empty, so a read that caught the exec costs a few more, at most
+    // one for each of the eight times the environment is read.
+    let reads = meter.reads();
+    assert!(
+        (4..=11).contains(&reads),
+        "stat, cgroup, environ and cmdline, the environment read at most eight times: {reads}"
+    );
 }
 
 #[test]
@@ -222,6 +233,8 @@ fn a_launcher_variable_set_to_nothing_is_kept_as_empty_text() {
     // empty stays, as it does for every other kept variable, and it is the
     // identity layer that makes no id of it. `GAMEID` is kept verbatim
     // whatever it names; whether it names an umu id is decided there too.
+    // An environment of empty values is a non-empty environment, so the
+    // inspection does not wait for it either: the read reports it as it is.
     let child = Sleeper::start(&[("UMU_ID", ""), ("STORE", ""), ("GAMEID", "570"), ("HOME", "/home/nobody")]);
     let (facts, _) = inspected_after_exec(child.pid());
     assert_eq!(
@@ -232,6 +245,25 @@ fn a_launcher_variable_set_to_nothing_is_kept_as_empty_text() {
             ("GAMEID".to_owned(), "570".to_owned()),
         ])
     );
+}
+
+#[test]
+fn a_task_without_an_environment_is_read_again_a_bounded_number_of_times() {
+    // A process can really have no environment, and that cannot be told
+    // apart from one whose environment the kernel has not written yet: the
+    // environment is read eight times at most, and the read that comes last
+    // is the answer.
+    let child = Sleeper::start(&[]);
+    let meter = ReadMeter::new();
+    let (outcome, reads) = inspect_counted(child.pid(), &meter, false);
+    let facts = outcome
+        .expect("a task of this user can be read")
+        .expect("the task exists");
+    assert!(facts.env.is_empty(), "{:?}", facts.env);
+    // stat, cgroup and cmdline once, the environment eight times.
+    assert_eq!(reads.files, 11);
+    assert_eq!(meter.reads(), reads.files);
+    assert!(reads.environ && reads.cmdline);
 }
 
 #[test]

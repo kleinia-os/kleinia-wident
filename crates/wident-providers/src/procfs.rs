@@ -65,15 +65,22 @@
 //! # A task that is in the middle of an `execve`
 //!
 //! While an `execve` is running, there is a moment at which the kernel has
-//! already given the task its new name and its new executable, and has not
-//! yet put the arguments and the environment into the new address space. In
-//! that moment `environ` and `cmdline` read as empty. A read that falls
-//! into it gives the new name and executable, an empty environment and no
-//! command line, and nothing in the result tells it apart from a task that
-//! has neither. The process-events connector announces an exec only once it
-//! is over, so a read taken on that announcement has everything; a read
-//! taken on a fork, or for a task picked from a list, may be such a half
-//! picture.
+//! already given the task its new name, its new executable and its command
+//! line, and has not yet put the environment into the new address space. In
+//! that moment `environ` reads as empty while `cmdline` already reads as the
+//! new one. The process-events connector announces an exec from inside that
+//! window, so a read taken on the announcement can come back with the new
+//! program and no environment at all — which is exactly how a task that has
+//! no environment looks, and which would lose the identity markers
+//! `SteamAppId`, `UMU_ID` and the other kept variables. A read taken on a
+//! fork, or for a task picked from a list, can fall into the same window.
+//!
+//! An environment that reads as empty is therefore read again, at most eight
+//! times with a millisecond between the reads, before the task is reported
+//! with no environment. A task that really has no environment cannot be told
+//! apart from one whose environment the kernel has not written yet through
+//! `/proc`, so it pays the same wait, once per read of it: the wait is
+//! bounded and short, and the last read is what the task is reported with.
 //!
 //! # What a missing permission means
 //!
@@ -100,6 +107,7 @@ use std::fmt;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::stat::{parse_proc_stat, StatParseError};
 use wident_model::TaskId;
@@ -109,6 +117,23 @@ use crate::pidfd::no_thread_group;
 
 /// Largest environment read: one mebibyte.
 const ENVIRON_LIMIT: usize = 1024 * 1024;
+/// How long a read of an environment that came back empty waits before the
+/// environment is read again.
+///
+/// The environment is put in place by the very `execve` that announced the
+/// exec, so the wait only has to outlast the tail of that system call and
+/// the time the task needs to be scheduled again if it was preempted in the
+/// middle of it. One millisecond is the smallest slice the scheduler hands
+/// out to a runnable task on a loaded machine: its minimum granularity is
+/// 0.75 ms.
+const ENVIRON_SETTLE: Duration = Duration::from_millis(1);
+/// How often the environment is read while it comes back empty: eight reads,
+/// seven waits, seven milliseconds at most. A task that execs is runnable
+/// throughout that, so it gets a turn well within the window; a longer wait
+/// would only put off the report of a task that genuinely has no
+/// environment, which cannot be told apart from one whose environment is not
+/// written yet.
+const ENVIRON_ATTEMPTS: u32 = 8;
 /// Largest command line read: four kibibytes.
 const CMDLINE_LIMIT: usize = 4096;
 /// The only variables of an environment that are kept.
@@ -280,6 +305,10 @@ impl std::error::Error for InspectError {
 /// descriptor is returned with the facts. Without it the read is not
 /// protected against that, and nothing is returned to watch the task with.
 ///
+/// An environment that reads as empty is read again for a short, bounded
+/// while, since a task that has just exec'd may not have it in place yet; the
+/// module documentation says how long and why.
+///
 /// Use [`inspect_counted`] to also learn what the inspection read.
 pub fn inspect(
     pid: u32,
@@ -293,7 +322,8 @@ pub fn inspect(
 /// beside the result what the inspection read: how many files it went
 /// through, and whether the environment and the command line were among
 /// them. A task that turned out to be gone is counted too, with the reads
-/// it took before it went.
+/// it took before it went, and an environment that was read again while it
+/// came back empty is counted for every read it took.
 pub fn inspect_counted(
     pid: u32,
     meter: &ReadMeter,
@@ -359,12 +389,13 @@ fn inspect_into(
     };
     let cgroup = unified_cgroup(&cgroup).ok_or(InspectError::NoUnifiedCgroup { pid })?;
 
-    let env = match meter.read(&directory.join("environ"), ENVIRON_LIMIT) {
-        Ok(text) => {
-            reads.files += 1;
-            reads.environ = true;
-            filter_environ(&text)
-        }
+    let env = match environ_text(|| {
+        let text = meter.read(&directory.join("environ"), ENVIRON_LIMIT)?;
+        reads.files += 1;
+        reads.environ = true;
+        Ok(text)
+    }) {
+        Ok(text) => filter_environ(&text),
         Err(error) if error.raw_os_error() == Some(libc::ENOENT) => return Ok(None),
         Err(error) if forbidden(&error) => {
             denied = true;
@@ -430,6 +461,27 @@ fn read_entry(
         }
         Err(error) if error.raw_os_error() == Some(libc::ENOENT) => Ok(None),
         Err(source) => Err(InspectError::Read { pid, file, source }),
+    }
+}
+
+/// The whole text of an environment, read again while it comes back empty.
+///
+/// `read` is one read of `/proc/<pid>/environ`. An empty text is read again,
+/// at most [`ENVIRON_ATTEMPTS`] times with [`ENVIRON_SETTLE`] in between: a
+/// task that has just exec'd shows an empty environment until the kernel has
+/// put it into the new address space, and only a text that is empty at all
+/// is read again, so an environment whose every value is empty text is not
+/// waited for. A read that fails is not read again: a failure is not an
+/// environment that is not there yet.
+fn environ_text(mut read: impl FnMut() -> io::Result<Vec<u8>>) -> io::Result<Vec<u8>> {
+    let mut attempt = 1;
+    loop {
+        let text = read()?;
+        if !text.is_empty() || attempt == ENVIRON_ATTEMPTS {
+            return Ok(text);
+        }
+        std::thread::sleep(ENVIRON_SETTLE);
+        attempt += 1;
     }
 }
 
@@ -646,6 +698,70 @@ mod tests {
     #[test]
     fn the_root_cgroup_is_a_slash() {
         assert_eq!(unified_cgroup(b"0::/\n"), Some("/".to_owned()));
+    }
+
+    #[test]
+    fn an_environment_that_is_not_there_yet_is_read_again() {
+        // The first two reads are the empty answer of a task that has just
+        // exec'd; the third is the environment the kernel put in place.
+        let mut answers = [b"".to_vec(), b"".to_vec(), b"UMU_ID=\0".to_vec()].into_iter();
+        let mut reads = 0;
+        let text = environ_text(|| {
+            reads += 1;
+            Ok(answers.next().expect("no more answers were asked for"))
+        })
+        .expect("the environment is read");
+        assert_eq!(text, b"UMU_ID=\0");
+        assert_eq!(reads, 3);
+
+        // A text that is there is not read a second time.
+        let mut reads = 0;
+        environ_text(|| {
+            reads += 1;
+            Ok(b"STORE=steam\0".to_vec())
+        })
+        .expect("the environment is read");
+        assert_eq!(reads, 1);
+
+        // An environment whose every value is empty text is there: it is
+        // kept as it is and not waited for.
+        let mut reads = 0;
+        let text = environ_text(|| {
+            reads += 1;
+            Ok(b"UMU_ID=\0STORE=\0".to_vec())
+        })
+        .expect("the environment is read");
+        assert_eq!(text, b"UMU_ID=\0STORE=\0");
+        assert_eq!(reads, 1);
+    }
+
+    #[test]
+    fn a_task_without_an_environment_is_read_a_bounded_number_of_times() {
+        // A task that really has no environment cannot be told apart from
+        // one whose environment is not written yet, so the reads run out
+        // instead of waiting for ever, and the last read is the answer.
+        let mut reads = 0;
+        let text = environ_text(|| {
+            reads += 1;
+            Ok(Vec::new())
+        })
+        .expect("no environment is an answer");
+        assert!(text.is_empty());
+        assert_eq!(reads, ENVIRON_ATTEMPTS);
+    }
+
+    #[test]
+    fn a_failed_read_of_the_environment_is_not_read_again() {
+        // A read that breaks is not an environment that is not there yet:
+        // reading it again would turn a fault into a task without one.
+        let mut reads = 0;
+        let error = environ_text(|| {
+            reads += 1;
+            Err(io::Error::from_raw_os_error(libc::EIO))
+        })
+        .expect_err("a broken read is an error");
+        assert_eq!(error.raw_os_error(), Some(libc::EIO));
+        assert_eq!(reads, 1);
     }
 
     #[test]
