@@ -153,7 +153,7 @@ fn the_shipped_packs_load_cleanly_without_conflicts() {
             "io.kleinia.core",
             "io.kleinia.apps.dev",
             "io.kleinia.apps.games",
-            "io.kleinia.apps.media",
+            "io.kleinia.apps.launchers",
             "io.kleinia.apps.system",
         ],
         "the on-disk core pack takes the place of the built-in one"
@@ -171,6 +171,30 @@ fn the_shipped_packs_load_cleanly_without_conflicts() {
 }
 
 #[test]
+fn a_steam_id_on_the_software_list_is_no_game() {
+    let rules = shipped();
+    let name = |pairs: &[(&str, &[&str])]| rules.match_name(&view(pairs)).winner;
+
+    // No application id at all is no application: a plain process name
+    // names nothing, and the negated pattern of the game rule does not hold
+    // for an absent attribute.
+    assert!(name(&[("comm", &["blender"])]).is_none(), "a subject without a SteamAppId is no game");
+
+    // An application id the list does not name is a game.
+    let game = name(&[("steam_appid", &["730"])]).expect("the game rule matches");
+    assert_eq!(game.reference, "io.kleinia.apps.games/steam-game");
+    assert_eq!(game.scenario.as_deref(), Some("game"));
+    assert_eq!(game.needs.cpu, Some(CpuNeed::Interactive));
+    assert_eq!(game.needs.io, Some(IoNeed::Latency));
+    assert_eq!(game.needs.mem, Some(MemNeed::Stable));
+
+    // Blender, Krita and Aseprite are sold on Steam but are no games.
+    for appid in ["365670", "280680", "431730"] {
+        assert!(name(&[("steam_appid", &[appid])]).is_none(), "{appid} is software, not a game");
+    }
+}
+
+#[test]
 fn files_load_in_byte_order_of_their_names() {
     let scratch = Scratch::new("order");
     let pack = |id: &str| {
@@ -182,9 +206,8 @@ fn files_load_in_byte_order_of_their_names() {
     scratch.write("9-a.json", &pack("a"));
     scratch.write("z.json", &pack("z"));
     scratch.write("notes.txt", "not a pack");
-    std::fs::create_dir(scratch.0.join("dir.json")).expect("directory is created");
     let (set, rejected) = scratch.load();
-    assert!(rejected.is_empty(), "{rejected:#?}");
+    assert!(rejected.is_empty(), "an entry that is not named like a pack is not one: {rejected:#?}");
     let ids: Vec<&str> = set.packs().iter().map(|pack| pack.id.as_str()).collect();
     assert_eq!(ids, ["io.kleinia.core", "p.b", "p.a", "p.z"]);
     let names: Vec<&str> = set.scenarios().collect();
@@ -720,11 +743,35 @@ fn the_shipped_rules_classify_the_calibration_points() {
     assert_eq!(name(&[("launch", &["vm"])]).unwrap().scenario.as_deref(), Some("virtual-machine"));
     assert_eq!(name(&[("agent_class", &["sys"])]).unwrap().needs.cpu, Some(CpuNeed::Background));
     assert_eq!(name(&[("agent_class", &["app"])]).unwrap().needs.cpu, Some(CpuNeed::Interactive));
+    // A media application's desktop id says what it is, not what it is
+    // doing, so it settles no scenario on its own.
+    for desktop_id in [
+        "io.github.celluloid_player.Celluloid",
+        "org.videolan.VLC",
+        "com.spotify.Client",
+        "us.zoom.Zoom",
+    ] {
+        assert!(name(&[("desktop_id", &[desktop_id])]).is_none(), "{desktop_id} settles nothing by name");
+        assert_eq!(scenario(&[("desktop_id", &[desktop_id])]), None, "{desktop_id} alone is no scenario");
+    }
+    // The desktop id and a stream of the application are enough.
     assert_eq!(
-        name(&[("desktop_id", &["io.github.celluloid_player.Celluloid"])]).unwrap().scenario.as_deref(),
+        scenario(&[("desktop_id", &["org.videolan.VLC"]), ("audio.playback", &["true"])]).as_deref(),
         Some("video-playback")
     );
-    assert_eq!(name(&[("desktop_id", &["us.zoom.Zoom"])]).unwrap().scenario.as_deref(), Some("video-call"));
+    assert_eq!(
+        scenario(&[("desktop_id", &["com.spotify.Client"]), ("audio.playback", &["true"])]).as_deref(),
+        Some("audio-playback")
+    );
+    assert_eq!(
+        scenario(&[("desktop_id", &["us.zoom.Zoom"]), ("audio.capturing", &["true"])]).as_deref(),
+        Some("video-call")
+    );
+    // An application that is not one of them keeps its behaviour-only answer.
+    assert_eq!(
+        scenario(&[("desktop_id", &["org.gnome.Nautilus"]), ("audio.playback", &["true"])]),
+        None
+    );
 
     // Nothing is known: abstain everywhere.
     assert!(name(&[]).is_none());
@@ -1091,4 +1138,218 @@ proptest! {
         prop_assert_eq!(set.packs().len(), 1, "the built-in core pack is untouched");
         prop_assert_eq!(fingerprint(&set), fingerprint(&RuleSet::builtin().0));
     }
+}
+
+/// Loads `system` packs as the system directories and `users` as the rules
+/// directory of user `uid`.
+fn load_scoped(uid: u32, system: &[&str], users: &[&str]) -> (RuleSet, Vec<RejectedPack>) {
+    let directories = Scratch::new("scoped-system");
+    for (index, text) in system.iter().enumerate() {
+        directories.write(&format!("{index}-system.json"), text);
+    }
+    let own = Scratch::new("scoped-user");
+    for (index, text) in users.iter().enumerate() {
+        own.write(&format!("{index}-user.json"), text);
+    }
+    RuleSet::load_scoped(&[directories.0.clone()], &[(uid, own.0.clone())])
+}
+
+const OWN_APP: &str = r#"{"schema":1,"id":"p.own","apps":[
+  {"id":"own","match":{"comm":"own-app"},"cpu":"interactive","confidence":0.9}
+],"fallbacks":[
+  {"id":"own-busy","match":{"cpu.cores":"multi"},"cpu":"throughput","confidence":0.8}
+]}"#;
+
+const SYSTEM_APP: &str = r#"{"schema":1,"id":"p.sys","apps":[
+  {"id":"sys","match":{"comm":"own-app"},"cpu":"background","confidence":0.5}
+]}"#;
+
+#[test]
+fn a_pack_of_a_user_directory_matches_only_that_users_subjects() {
+    let (set, rejected) = load_scoped(1000, &[SYSTEM_APP], &[OWN_APP]);
+    assert!(rejected.is_empty(), "{rejected:#?}");
+
+    // A unit of the user's manager: its cgroup says whose it is.
+    let own = set.match_name(&view(&[
+        ("cgroup", &["/user.slice/user-1000.slice/user@1000.service/app.slice/own-app-42.scope"]),
+        ("comm", &["own-app"]),
+    ]));
+    assert_eq!(
+        own.winner.as_ref().map(|hit| hit.reference.as_str()),
+        Some("p.own/own"),
+        "the user's own rule is in force for the user's subject"
+    );
+    // A lookup may name the subject identifier itself.
+    let named = set.match_name(&view(&[("unit", &["user-1000/own.scope"]), ("comm", &["own-app"])]));
+    assert_eq!(named.winner.as_ref().map(|hit| hit.reference.as_str()), Some("p.own/own"));
+
+    for cgroup in [
+        "/system.slice/own-app.service",
+        "/user.slice/user-1001.slice/user@1001.service/app.slice/own-app-42.scope",
+    ] {
+        let other = set.match_name(&view(&[("cgroup", &[cgroup]), ("comm", &["own-app"])]));
+        assert_eq!(
+            other.winner.as_ref().map(|hit| hit.reference.as_str()),
+            Some("p.sys/sys"),
+            "{cgroup} is not a subject of user 1000, so only the system rule may match"
+        );
+    }
+
+    // A lookup that names no subject is nobody's subject.
+    let anonymous = set.match_name(&view(&[("comm", &["own-app"])]));
+    assert_eq!(anonymous.winner.as_ref().map(|hit| hit.reference.as_str()), Some("p.sys/sys"));
+}
+
+#[test]
+fn a_behaviour_rule_of_a_user_directory_matches_only_that_users_subjects() {
+    let (set, rejected) = load_scoped(1000, &[], &[OWN_APP]);
+    assert!(rejected.is_empty(), "{rejected:#?}");
+
+    let own = set.fallback_hits(&view(&[
+        ("cgroup", &["/user.slice/user-1000.slice/user@1000.service/app.slice/build.scope"]),
+        ("cpu.cores", &["multi"]),
+    ]));
+    assert!(
+        own.iter().any(|hit| hit.reference == "p.own/own-busy"),
+        "the user's behaviour rule matches the user's subject: {own:#?}"
+    );
+
+    let other = set.fallback_hits(&view(&[("cgroup", &["/system.slice/build.service"]), ("cpu.cores", &["multi"])]));
+    assert!(
+        other.iter().all(|hit| hit.reference != "p.own/own-busy"),
+        "it does not match a subject of the system: {other:#?}"
+    );
+}
+
+#[test]
+fn a_user_pack_cannot_reach_beyond_its_users_subjects() {
+    let thresholds = r#"{"schema":1,"id":"p.thresholds","thresholds":{"cpu_idle_cores":0.25}}"#;
+    let takeover = r#"{"schema":1,"id":"p.sys","apps":[]}"#;
+    let replacement = r#"{"schema":1,"id":"p.mine","apps":[
+      {"id":"sys","match":{"comm":"own-app"},"cpu":"throughput","confidence":0.9}
+    ]}"#;
+    let (set, rejected) = load_scoped(1000, &[SYSTEM_APP], &[thresholds, takeover, replacement]);
+
+    let reason = |pack: &str| {
+        rejected
+            .iter()
+            .find(|rejected| rejected.pack == pack)
+            .map(|rejected| rejected.reason.as_str())
+            .unwrap_or_else(|| panic!("{pack} is refused: {rejected:#?}"))
+    };
+    assert!(reason("p.thresholds").contains("cannot set thresholds"), "{rejected:#?}");
+    assert!(reason("p.sys").contains("cannot replace the pack"), "{rejected:#?}");
+    assert!(
+        reason("p.mine").contains("cannot replace the name rule \"sys\""),
+        "{rejected:#?}"
+    );
+
+    let ids: Vec<&str> = set.packs().iter().map(|pack| pack.id.as_str()).collect();
+    assert_eq!(ids, ["io.kleinia.core", "p.sys"], "the system pack stays in force");
+    assert_eq!(set.thresholds().cpu_idle_cores, RuleSet::builtin().0.thresholds().cpu_idle_cores);
+}
+
+#[test]
+fn a_scenario_of_a_user_directory_is_declared_and_defined_for_that_user_only() {
+    let declared = r#"{"schema":1,"id":"p.own","scenarios":[
+      {"id":"own-reading","match":{"comm":"reader"},"confidence":0.7}
+    ]}"#;
+    let (set, rejected) = load_scoped(1000, &[], &[declared]);
+    assert!(rejected.is_empty(), "{rejected:#?}");
+    assert!(set.has_scenario("own-reading"));
+    let declarations = set.scenario_declarations();
+    assert!(
+        declarations.contains(&("own-reading".to_owned(), "p.own".to_owned())),
+        "{declarations:#?}"
+    );
+    assert!(
+        declarations.contains(&("game".to_owned(), "io.kleinia.core".to_owned())),
+        "the built-in core pack declares the scenarios it always did: {declarations:#?}"
+    );
+    assert_eq!(
+        declarations.iter().filter(|(scenario, _)| scenario == "own-reading").count(),
+        1,
+        "the scenario names the one pack that declared it: {declarations:#?}"
+    );
+
+    let own = set.scenario_hits(&view(&[
+        ("cgroup", &["/user.slice/user-1000.slice/user@1000.service/app.slice/reader.scope"]),
+        ("comm", &["reader"]),
+    ]));
+    assert!(
+        own.iter().any(|hit| hit.scenario.as_deref() == Some("own-reading")),
+        "{own:#?}"
+    );
+    let other = set.scenario_hits(&view(&[("cgroup", &["/system.slice/reader.service"]), ("comm", &["reader"])]));
+    assert!(
+        other.iter().all(|hit| hit.scenario.as_deref() != Some("own-reading")),
+        "{other:#?}"
+    );
+}
+
+#[test]
+fn a_pack_above_the_size_limit_is_refused_and_the_others_load() {
+    let system = Scratch::new("limit-system");
+    system.write("10-system.json", SYSTEM_APP);
+    let own = Scratch::new("limit-user");
+    // Valid JSON, one byte above what a pack may have: the limit is about
+    // what is read, not about what the pack says.
+    let big = format!("{OWN_APP}{}", " ".repeat(1 << 20));
+    own.write("10-big.json", &big);
+
+    let (set, rejected) = RuleSet::load_scoped(&[system.0.clone()], &[(1000, own.0.clone())]);
+    assert_eq!(rejected.len(), 1, "{rejected:#?}");
+    assert!(rejected[0].reason.contains("larger than"), "{rejected:#?}");
+    let matched = set.match_name(&view(&[("comm", &["own-app"]), ("cgroup", &["/system.slice/one.service"])]));
+    assert_eq!(
+        matched.winner.as_ref().map(|hit| hit.reference.as_str()),
+        Some("p.sys/sys"),
+        "a file that is not read does not keep the system packs out of force"
+    );
+}
+
+#[test]
+fn a_pack_behind_a_symbolic_link_is_refused_with_the_reason() {
+    let target = Scratch::new("link-target");
+    target.write("pack.json", OWN_APP);
+    let own = Scratch::new("link-user");
+    std::os::unix::fs::symlink(target.0.join("pack.json"), own.0.join("10-link.json")).expect("link is made");
+
+    let (set, rejected) = RuleSet::load_scoped(&[], &[(1000, own.0.clone())]);
+    assert_eq!(rejected.len(), 1, "the link is reported: {rejected:#?}");
+    assert_eq!(rejected[0].path, own.0.join("10-link.json").display().to_string());
+    assert!(rejected[0].reason.contains("symbolic link"), "{rejected:#?}");
+    assert!(
+        set.packs().iter().all(|pack| pack.id != "p.own"),
+        "the pack the link points at is not read: {:?}",
+        set.packs().iter().map(|pack| &pack.id).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_named_pipe_in_a_rules_directory_is_refused_with_the_reason() {
+    let own = Scratch::new("fifo-user");
+    let name = std::ffi::CString::new(own.0.join("10-pipe.json").as_os_str().as_encoded_bytes().to_vec())
+        .expect("the path holds no null byte");
+    // SAFETY: the path is a NUL-terminated name and the mode is valid.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0, "the pipe is made");
+
+    // Reading a pipe would wait for a writer that never comes.
+    let (set, rejected) = RuleSet::load_scoped(&[], &[(1000, own.0.clone())]);
+    assert_eq!(rejected.len(), 1, "the pipe is reported: {rejected:#?}");
+    assert_eq!(rejected[0].path, own.0.join("10-pipe.json").display().to_string());
+    assert!(rejected[0].reason.contains("not a regular file"), "{rejected:#?}");
+    assert!(set.packs().iter().all(|pack| pack.id != "p.own"));
+}
+
+#[test]
+fn a_directory_named_like_a_pack_is_refused_with_the_reason() {
+    let own = Scratch::new("dir-user");
+    std::fs::create_dir(own.0.join("10-folder.json")).expect("the directory is made");
+
+    let (set, rejected) = RuleSet::load_scoped(&[], &[(1000, own.0.clone())]);
+    assert_eq!(rejected.len(), 1, "the directory is reported: {rejected:#?}");
+    assert_eq!(rejected[0].path, own.0.join("10-folder.json").display().to_string());
+    assert!(rejected[0].reason.contains("not a regular file"), "{rejected:#?}");
+    assert!(set.packs().iter().all(|pack| pack.id != "p.own"));
 }

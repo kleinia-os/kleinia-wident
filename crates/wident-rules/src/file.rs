@@ -139,6 +139,23 @@ pub(crate) struct ThresholdsFile {
     #[serde(default)] pub psi_high_pct: Option<f64>,
 }
 
+impl ThresholdsFile {
+    /// Whether the pack sets no threshold at all.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.cpu_idle_cores.is_none()
+            && self.cpu_multi_cores.is_none()
+            && self.io_light_mb_s.is_none()
+            && self.io_heavy_mb_s.is_none()
+            && self.io_direction_share.is_none()
+            && self.io_sequential_kib.is_none()
+            && self.mem_grow_mb_s.is_none()
+            && self.gpu_active.is_none()
+            && self.gpu_busy.is_none()
+            && self.psi_some_pct.is_none()
+            && self.psi_high_pct.is_none()
+    }
+}
+
 /// Every timing value; all optional so that a pack can override a few.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -165,6 +182,23 @@ pub(crate) struct TimingFile {
     #[serde(default)] pub psi_window_ms: Option<u64>,
     /// Stall time within the pressure window that arms a trigger.
     #[serde(default)] pub psi_threshold_us: Option<u64>,
+}
+
+impl TimingFile {
+    /// Whether the pack sets no timing value at all.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.new_unit_step_ms.is_none()
+            && self.new_unit_max_ms.is_none()
+            && self.undecided_ms.is_none()
+            && self.heartbeat_ms.is_none()
+            && self.gpu_refresh_ms.is_none()
+            && self.fallback_dwell_ms.is_none()
+            && self.cooldown_ms.is_none()
+            && self.quiet_ms.is_none()
+            && self.system_dwell_ms.is_none()
+            && self.psi_window_ms.is_none()
+            && self.psi_threshold_us.is_none()
+    }
 }
 
 /// A whole rule pack file.

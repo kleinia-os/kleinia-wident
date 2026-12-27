@@ -27,6 +27,22 @@
 //! The core combines the layers per lane: name rule, then definitions, then
 //! behaviour rules.
 //!
+//! # Scopes
+//!
+//! A pack read from a system directory has no scope: what it declares holds
+//! for every subject. A pack read from a user's own rules directory is
+//! scoped to that user, and every name rule, behaviour rule and scenario
+//! definition it carries applies only to subjects of that user, whose
+//! identifier is `user-<uid>/<unit name>`. The scope is a property of the
+//! directory the pack was found in, never of the pack's content, and the
+//! filter is applied where candidates are collected, so no evaluation code
+//! needs to know about it.
+//!
+//! A scoped pack can only add entries: a pack that would replace a pack that
+//! is already in effect, that declares thresholds or timing, or that
+//! replaces a whole section is refused, because those would reach beyond the
+//! subjects of the user whose directory it is.
+//!
 //! # Loading
 //!
 //! The built-in core pack is always loaded first, so thresholds and timing
@@ -264,6 +280,9 @@ struct NameRule {
     predicate: Predicate,
     effects: Effects,
     confidence: f64,
+    /// The user whose rules directory the rule was read from; `None` for a
+    /// pack of a system directory.
+    scope: Option<u32>,
 }
 
 /// A behaviour rule or a scenario definition.
@@ -275,12 +294,18 @@ struct Detector {
     effects: Effects,
     confidence: f64,
     dwell_ms: Option<u64>,
+    /// The user whose rules directory the rule was read from; `None` for a
+    /// pack of a system directory.
+    scope: Option<u32>,
 }
 
 /// A scenario name with its definitions.
 #[derive(Debug, Clone)]
 struct ScenarioDef {
     id: String,
+    /// Ids of the packs that declared the name, in load order, one entry per
+    /// pack.
+    packs: Vec<String>,
     detectors: Vec<Detector>,
 }
 
@@ -319,6 +344,24 @@ impl RuleSet {
     pub fn load(dirs: &[PathBuf]) -> (Self, Vec<RejectedPack>) {
         let builder = Builder::start();
         let builder = dirs.iter().fold(builder, |builder, dir| builder.add_directory(dir));
+        builder.finish()
+    }
+
+    /// The built-in core pack, every rule pack of the system directories and
+    /// every rule pack of a user's own rules directory.
+    ///
+    /// `users` pairs a user id with that user's rules directory. What a pack
+    /// of such a directory declares is applied only to that user's subjects,
+    /// and only added: it can neither replace a pack in effect, set
+    /// thresholds or timing, nor replace a whole section. A directory that
+    /// does not exist is a user without rules, which is not an error and
+    /// produces no refusal.
+    pub fn load_scoped(dirs: &[PathBuf], users: &[(u32, PathBuf)]) -> (Self, Vec<RejectedPack>) {
+        let builder = Builder::start();
+        let builder = dirs.iter().fold(builder, |builder, dir| builder.add_directory(dir));
+        let builder = users
+            .iter()
+            .fold(builder, |builder, (uid, dir)| builder.add_user_directory(*uid, dir));
         builder.finish()
     }
 
@@ -373,6 +416,20 @@ impl RuleSet {
         self.scenarios.iter().map(|scenario| scenario.id.as_str())
     }
 
+    /// Every declaration of a scenario: the scenario name and the id of the
+    /// pack that declared it, in load order and, within one scenario, in the
+    /// order the packs were loaded. A scenario declared by several packs has
+    /// one entry per pack.
+    pub fn scenario_declarations(&self) -> Vec<(String, String)> {
+        let mut declarations = Vec::new();
+        for scenario in &self.scenarios {
+            for pack in &scenario.packs {
+                declarations.push((scenario.id.clone(), pack.clone()));
+            }
+        }
+        declarations
+    }
+
     /// Whether a scenario of that name is declared.
     pub fn has_scenario(&self, name: &str) -> bool {
         self.scenarios.iter().any(|scenario| scenario.id == name)
@@ -398,10 +455,13 @@ impl RuleSet {
     }
 
     /// Evaluates the name rules against `view`.
+    ///
+    /// Rules from a user's rules directory take part only when the subject
+    /// the view describes belongs to that user.
     pub fn match_name(&self, view: &View) -> NameMatch {
         let mut best: Option<(&NameRule, usize)> = None;
         let mut lost = Vec::new();
-        for rule in &self.apps {
+        for rule in self.apps.iter().filter(|rule| in_scope(rule.scope, view)) {
             let Some(conditions) = rule.predicate.matches(view) else {
                 continue;
             };
@@ -422,13 +482,15 @@ impl RuleSet {
         }
     }
 
-    /// Every behaviour rule whose conditions hold, best first.
+    /// Every behaviour rule whose conditions hold, best first. Rules from a
+    /// user's rules directory take part only for that user's subjects.
     pub fn fallback_hits(&self, view: &View) -> Vec<Hit> {
         self.hits(&self.fallbacks, view)
     }
 
     /// For every scenario definition whose conditions hold, its best
-    /// matching definition.
+    /// matching definition. A definition from a user's rules directory takes
+    /// part only for that user's subjects.
     pub fn scenario_hits(&self, view: &View) -> Vec<Hit> {
         let mut hits: Vec<Hit> = self
             .scenarios
@@ -444,10 +506,12 @@ impl RuleSet {
         hits
     }
 
-    /// The hits of `detectors` whose conditions hold, best first.
+    /// The hits of `detectors` whose conditions hold and whose scope admits
+    /// `view`, best first.
     fn hits(&self, detectors: &[Detector], view: &View) -> Vec<Hit> {
         let mut hits: Vec<(&Detector, usize)> = detectors
             .iter()
+            .filter(|detector| in_scope(detector.scope, view))
             .filter_map(|detector| Some((detector, detector.predicate.matches(view)?)))
             .collect();
         hits.sort_by(|(a, a_conditions), (b, b_conditions)| {
@@ -463,12 +527,14 @@ impl RuleSet {
 
     /// Name-rule conflicts that can be decided without a subject: two rules
     /// of equal specificity, both comparing their most specific attribute
-    /// with a literal, where one literal satisfies the other rule too.
+    /// with a literal, where one literal satisfies the other rule too. Rules
+    /// of different scopes never apply to one subject at once, so they are
+    /// not compared.
     pub fn conflicts(&self) -> Vec<Conflict> {
         let mut conflicts = Vec::new();
         for (index, first) in self.apps.iter().enumerate() {
             for second in &self.apps[index + 1..] {
-                if first.specificity != second.specificity {
+                if first.specificity != second.specificity || first.scope != second.scope {
                     continue;
                 }
                 let key = key::IDENTITY[first.specificity];
@@ -565,6 +631,43 @@ impl Detector {
             conditions,
         }
     }
+}
+
+/// Whether a rule of `scope` may be applied to the subject `view` describes.
+///
+/// A rule of a system pack applies to everything. A rule of a user's rules
+/// directory applies only to a subject of that user: one whose identifier is
+/// `user-<uid>/<unit name>`. The identifier itself is not an attribute of a
+/// view, so the user is taken from what the view says about the subject: the
+/// cgroup of a user's unit lies below `/user.slice/user-<uid>.slice`, and a
+/// lookup may name the subject identifier as the unit. A view that says
+/// neither — a lookup by identity alone — is nobody's subject, and no
+/// scoped rule applies to it.
+fn in_scope(scope: Option<u32>, view: &View) -> bool {
+    match scope {
+        None => true,
+        Some(uid) => subject_user(view) == Some(uid),
+    }
+}
+
+/// The user whose session the subject `view` describes belongs to: the user
+/// of its cgroup, or the user a unit that is a subject identifier names.
+fn subject_user(view: &View) -> Option<u32> {
+    view.get(key::UNIT)
+        .iter()
+        .find_map(|unit| {
+            let rest = unit.strip_prefix("user-")?;
+            let (uid, _) = rest.split_once('/')?;
+            uid.parse().ok()
+        })
+        .or_else(|| {
+            view.get(key::CGROUP).iter().find_map(|cgroup| {
+                cgroup.split('/').find_map(|part| {
+                    let slice = part.strip_suffix(".slice")?;
+                    slice.strip_prefix("user-")?.parse().ok()
+                })
+            })
+        })
 }
 
 /// Builds the view for a lookup without runtime evidence from single-valued
