@@ -45,7 +45,17 @@ MemoryDenyWriteExecute=yes
 # for every legitimate spike and tight enough to stop a runaway before it
 # drags the rest of the system into the swap storm. Swap stays off so the
 # failure is a fast, bounded restart instead of minutes of thrashing.
-# Re-measure after significant rule-pack or provider changes and adjust.
+#
+# What the daemon's own data costs, measured on a Fedora desktop whose
+# catalogs are a 54 MiB Flatpak one and a 33 MiB distribution one, as a user
+# on a bus of its own: 12.5 MiB at the peak of the index built at startup,
+# and 15.2 MiB at the peak of two rule reloads, each of which builds the
+# next index beside the one in use. A catalog is read as a stream, so a
+# bigger catalog costs its index and not its bytes. The service runs as
+# root, whose resident set is about 7 MiB higher, which puts a reload peak
+# near 22 MiB; 128M leaves room for catalogs several times the size
+# measured. Re-measure after significant catalog, rule-pack or provider
+# changes.
 MemoryMax=128M
 MemorySwapMax=0
 # One pid file descriptor per tracked task and up to three pressure

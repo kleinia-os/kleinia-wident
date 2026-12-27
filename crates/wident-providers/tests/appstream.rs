@@ -179,6 +179,71 @@ fn a_gzipped_catalog_is_read_and_bounded() {
     assert!(index.problems()[0].problem.contains("expands to more than"), "{:?}", index.problems());
 }
 
+/// A well-formed catalog naming one executable.
+fn catalog(desktop_id: &str, binary: &str) -> Vec<u8> {
+    format!(
+        "<components version=\"0.8\"><component>\
+         <launchable type=\"desktop-id\">{desktop_id}.desktop</launchable>\
+         <provides><binary>{binary}</binary></provides>\
+         </component></components>\n"
+    )
+    .into_bytes()
+}
+
+/// A compressed catalog that expands past the bound is dropped whole: the
+/// entries it had already contributed are taken back out, and the catalog
+/// beside it is still read.
+#[test]
+fn a_compressed_catalog_that_expands_past_the_bound_is_dropped_whole() {
+    let scratch = Scratch::new("expands");
+    let mut text = catalog("gone", "gone-binary");
+    text.extend_from_slice(b"<!--");
+    text.resize(text.len() + 64 * 1024, b'x');
+    text.extend_from_slice(b"-->");
+    fs::write(scratch.path().join("appstream.xml.gz"), gzip(&text)).expect("the compressed catalog");
+    fs::write(scratch.path().join("z-kept.xml"), catalog("kept", "kept-binary")).expect("a catalog beside it");
+
+    // The bound is crossed after the component at the front of the document
+    // has been merged, so the catalog is half-known when it is dropped.
+    let limits = Limits {
+        decompressed: 20 * 1024,
+        ..Limits::default()
+    };
+    let index = AppStreamIndex::open_with(&[scratch.path().to_owned()], Arc::new(ReadMeter::new()), limits);
+    assert_eq!(index.components(), 1, "only the catalog beside it is read");
+    assert_eq!(
+        index.application_of("gone-binary"),
+        None,
+        "what the dropped catalog contributed is taken back out"
+    );
+    assert_eq!(index.application_of("kept-binary").map(|application| &*application.desktop_id), Some("kept"));
+    let problems = index.problems();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].path.ends_with("appstream.xml.gz"), "{problems:?}");
+    assert!(problems[0].problem.contains("expands to more than"), "{problems:?}");
+}
+
+/// Compressed data that is corrupt is reported and skipped, and the catalog
+/// beside it is still read.
+#[test]
+fn corrupt_compressed_data_is_reported_and_skipped() {
+    let scratch = Scratch::new("corrupt");
+    fs::write(
+        scratch.path().join("appstream.xml.gz"),
+        b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03 not a deflate stream",
+    )
+    .expect("the corrupt catalog");
+    fs::write(scratch.path().join("z-kept.xml"), catalog("kept", "kept-binary")).expect("a catalog beside it");
+
+    let index = open(&[scratch.path().to_owned()]);
+    assert_eq!(index.components(), 1, "only the catalog beside it is read");
+    assert_eq!(index.application_of("kept-binary").map(|application| &*application.desktop_id), Some("kept"));
+    let problems = index.problems();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].path.ends_with("appstream.xml.gz"), "{problems:?}");
+    assert!(problems[0].problem.contains("cannot be read"), "{problems:?}");
+}
+
 /// Only regular files are opened: a symbolic link and a directory are
 /// reported and left alone.
 #[test]

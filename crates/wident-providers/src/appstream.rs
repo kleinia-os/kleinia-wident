@@ -60,21 +60,34 @@
 //! not follow a symbolic link, and the only files whose names end in `.xml`
 //! or `.xml.gz` are read.
 //!
+//! # How a catalog is read
+//!
+//! A catalog is read as a stream. The file, or the decompressor in front of
+//! it, is read in pieces of a few kilobytes, the document is parsed as the
+//! pieces arrive, and a component is merged into the index the moment its
+//! closing tag has been read. Nothing holds the document whole, so a catalog
+//! costs the same whatever its size: the piece being parsed, the component
+//! being read, and the keys of the entries the file has added, which are kept
+//! only until the file has been read to its end.
+//!
 //! # Bounds
 //!
-//! A catalog file of [`Limits::file`] bytes or more is not read, a catalog
-//! that expands to more than [`Limits::decompressed`] bytes is dropped while
-//! it is being decompressed, and a component names at most
-//! [`Limits::binaries`] executables and [`Limits::categories`] categories —
-//! the rest of such a list is cut off, since a component that long is not a
+//! A catalog file of [`Limits::file`] bytes or more is not read, and a
+//! document that outgrows [`Limits::decompressed`] bytes is dropped while it
+//! is being read: the bytes are counted as they are decompressed, so neither
+//! a compressed nor an uncompressed catalog is ever held whole, and its size
+//! after decompression is a count and not an allocation. A component names at
+//! most [`Limits::binaries`] executables and [`Limits::categories`] categories
+//! — the rest of such a list is cut off, since a component that long is not a
 //! catalog entry but something the index has no use for. The defaults leave
 //! room above what a Fedora desktop ships today: its main catalog is a 9 MiB
 //! gzip of 33 MiB, and the Flatpak one a 12 MiB gzip of 54 MiB.
 //!
 //! A file that cannot be opened, read, decompressed or parsed does not stop
-//! the index: it is recorded as a [`Fault`] with what went wrong, and the
-//! remaining files are read. The caller logs the faults; the index never
-//! pretends a catalog was read that was not.
+//! the index: it is recorded as a [`Fault`] with what went wrong, the entries
+//! it had contributed by then are taken back out, and the remaining files are
+//! read. The caller logs the faults; the index never pretends a catalog was
+//! read that was not, and never keeps half of one.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -105,8 +118,8 @@ const DEFAULT_DATA_HOME: &str = ".local/share";
 pub const CATALOG_LIMIT: usize = 64 * 1024 * 1024;
 
 /// Largest catalog after decompression, in bytes. A catalog that expands
-/// further is reported as a [`Fault`] and skipped: what has been read until
-/// then is half a catalog, and half a catalog answers with half the
+/// further is reported as a [`Fault`] and dropped whole: what has been read
+/// until then is half a catalog, and half a catalog answers with half the
 /// executables of an application.
 pub const DECOMPRESSED_LIMIT: usize = 192 * 1024 * 1024;
 
@@ -404,41 +417,48 @@ impl AppStreamIndex {
     }
 
     /// Reads one catalog and merges what it says. A file that cannot be read
-    /// or parsed is recorded as a [`Fault`], and the index keeps what it has.
+    /// or parsed is recorded as a [`Fault`], and the index keeps what it had
+    /// before the file: the entries the file contributed are taken back out.
     fn read_catalog(&mut self, path: &Path, meter: &ReadMeter, limits: Limits) {
-        match read_components(path, meter, limits) {
-            Ok(components) => {
-                self.components += components.len();
-                for component in components {
-                    self.merge(component);
-                }
+        let mut added = Added::default();
+        match read_catalog_file(path, meter, limits, self, &mut added) {
+            Ok(components) => self.components += components,
+            Err(problem) => {
+                added.undo(self);
+                self.problems.push(Fault {
+                    path: path.to_owned(),
+                    problem,
+                });
             }
-            Err(problem) => self.problems.push(Fault {
-                path: path.to_owned(),
-                problem,
-            }),
         }
     }
 
-    /// Adds one component to the tables. An executable or a Flatpak
-    /// application that an earlier component already answered keeps the
-    /// earlier answer.
-    fn merge(&mut self, component: Component) {
+    /// Adds one component to the tables, noting the keys it added for the
+    /// first time. An executable or a Flatpak application that an earlier
+    /// component already answered keeps the earlier answer.
+    fn merge(&mut self, component: Component, added: &mut Added) {
         let Some(desktop_id) = component.desktop_id else {
             return;
         };
         if let Some(application_id) = component.flatpak_application {
-            self.flatpak
-                .entry(application_id.into_boxed_str())
-                .or_insert_with(|| component.categories.clone());
+            let key: Box<str> = application_id.into_boxed_str();
+            if !self.flatpak.contains_key(&*key) {
+                self.flatpak.insert(key.clone(), component.categories.clone());
+                added.flatpak.push(key);
+            }
         }
         for binary in component.binaries {
-            self.executables
-                .entry(binary.into_boxed_str())
-                .or_insert_with(|| Application {
-                    desktop_id: desktop_id.clone(),
-                    categories: component.categories.clone(),
-                });
+            let key: Box<str> = binary.into_boxed_str();
+            if !self.executables.contains_key(&*key) {
+                self.executables.insert(
+                    key.clone(),
+                    Application {
+                        desktop_id: desktop_id.clone(),
+                        categories: component.categories.clone(),
+                    },
+                );
+                added.executables.push(key);
+            }
         }
     }
 }
@@ -484,14 +504,45 @@ struct Component {
     binaries: Vec<String>,
 }
 
-/// Reads one catalog file and returns its components in catalog order.
+/// The entries one catalog added to the index, so that a catalog which turns
+/// out not to be well formed can be taken back out: the index never keeps
+/// half a catalog. Only the keys that were new are kept, and only until the
+/// file has been read to its end.
+#[derive(Debug, Default)]
+struct Added {
+    /// Executable names the catalog added.
+    executables: Vec<Box<str>>,
+    /// Flatpak application ids the catalog added.
+    flatpak: Vec<Box<str>>,
+}
+
+impl Added {
+    /// Removes what a catalog that was not read to its end added. A key that
+    /// an earlier catalog answered is not in the list and keeps its answer.
+    fn undo(self, index: &mut AppStreamIndex) {
+        for key in self.executables {
+            index.executables.remove(&*key);
+        }
+        for key in self.flatpak {
+            index.flatpak.remove(&*key);
+        }
+    }
+}
+
+/// Reads one catalog file into `index`, noting what it adds in `added`.
 ///
 /// The file is opened without following a symbolic link and must be a
-/// regular file. A name ending in `.gz` is decompressed; anything else is
-/// read as it is. Every failure — opening, reading, decompressing, or a
-/// document that is not a well-formed AppStream catalog — is the error
-/// string, which the caller records against the path.
-fn read_components(path: &Path, meter: &ReadMeter, limits: Limits) -> Result<Vec<Component>, String> {
+/// regular file. A name ending in `.gz` is decompressed as it is read;
+/// anything else is read as it is. Every failure — opening, reading,
+/// decompressing, or a document that is not a well-formed AppStream catalog —
+/// is the error string, which the caller records against the path.
+fn read_catalog_file(
+    path: &Path,
+    meter: &ReadMeter,
+    limits: Limits,
+    index: &mut AppStreamIndex,
+    added: &mut Added,
+) -> Result<usize, String> {
     let file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
@@ -510,30 +561,212 @@ fn read_components(path: &Path, meter: &ReadMeter, limits: Limits) -> Result<Vec
             limits.file
         ));
     }
-    let bytes = meter
-        .read_opened(file, limits.file)
-        .map_err(|error| format!("cannot be read: {error}"))?;
     let compressed = path
         .file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.ends_with(".gz"));
+    let file = meter.stream(file);
     let reader: Box<dyn Read> = if compressed {
-        Box::new(flate2::read::GzDecoder::new(io::Cursor::new(bytes)))
+        Box::new(flate2::read::GzDecoder::new(file))
     } else {
-        Box::new(io::Cursor::new(bytes))
+        Box::new(file)
     };
-    let mut text = Vec::new();
-    reader
-        .take(limits.decompressed as u64 + 1)
-        .read_to_end(&mut text)
-        .map_err(|error| format!("cannot be decompressed: {error}"))?;
-    if text.len() > limits.decompressed {
-        return Err(format!(
-            "expands to more than the {}-byte limit",
-            limits.decompressed
-        ));
+    parse_catalog(reader, limits, index, added).map_err(|error| error.to_string())
+}
+
+/// Why a document could not be read to its end.
+#[derive(Debug)]
+enum ScanError {
+    /// The document outgrew the decompressed limit, in bytes.
+    TooLarge(usize),
+    /// The bytes could not be read or decompressed.
+    Io(io::Error),
+}
+
+/// Why a catalog was not read.
+#[derive(Debug)]
+enum CatalogError {
+    /// The document outgrew the decompressed limit, in bytes.
+    TooLarge(usize),
+    /// The bytes could not be read or decompressed.
+    Read(io::Error),
+    /// The document is not a well-formed AppStream catalog.
+    Malformed(CatalogFault),
+}
+
+impl From<ScanError> for CatalogError {
+    fn from(error: ScanError) -> Self {
+        match error {
+            ScanError::TooLarge(limit) => Self::TooLarge(limit),
+            ScanError::Io(error) => Self::Read(error),
+        }
     }
-    parse_catalog(&text, limits).map_err(|fault| fault.to_string())
+}
+
+impl From<CatalogFault> for CatalogError {
+    fn from(fault: CatalogFault) -> Self {
+        Self::Malformed(fault)
+    }
+}
+
+impl fmt::Display for CatalogError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooLarge(limit) => write!(f, "expands to more than the {limit}-byte limit"),
+            Self::Read(error) => write!(f, "cannot be read: {error}"),
+            Self::Malformed(fault) => fault.fmt(f),
+        }
+    }
+}
+
+/// The bytes of one catalog, read as they are needed.
+///
+/// The reader is read in [`READ_BUFFER`] pieces; nothing keeps more than the
+/// piece being worked on, so a catalog costs the same whatever its size. The
+/// bytes delivered are counted against the decompressed limit as they arrive,
+/// and a document that outgrows it is refused there and then.
+struct Source<R> {
+    /// The file or the decompressor in front of it.
+    reader: R,
+    /// The piece being worked on.
+    buffer: Vec<u8>,
+    /// Where the bytes not yet consumed start in `buffer`.
+    start: usize,
+    /// Where the filled part of `buffer` ends.
+    end: usize,
+    /// Offset of `buffer[0]` in the document.
+    base: usize,
+    /// Bytes delivered so far.
+    consumed: usize,
+    /// Largest document accepted, in bytes.
+    limit: usize,
+}
+
+/// How much of a catalog is held at once, in bytes. A tag is far smaller, and
+/// a text run, a comment or a CDATA section is passed through as it arrives,
+/// so this is all that is held besides the component being read.
+const READ_BUFFER: usize = 16 * 1024;
+
+impl<R: Read> Source<R> {
+    fn new(reader: R, limit: usize) -> Self {
+        Self {
+            reader,
+            buffer: vec![0; READ_BUFFER],
+            start: 0,
+            end: 0,
+            base: 0,
+            consumed: 0,
+            limit,
+        }
+    }
+
+    /// The offset of the next byte in the document.
+    fn offset(&self) -> usize {
+        self.base + self.start
+    }
+
+    /// Makes at least `want` bytes available, unless the document ends
+    /// first. `want` never exceeds [`READ_BUFFER`].
+    fn ensure(&mut self, want: usize) -> Result<(), ScanError> {
+        if self.end - self.start >= want {
+            return Ok(());
+        }
+        self.buffer.copy_within(self.start..self.end, 0);
+        self.base += self.start;
+        self.end -= self.start;
+        self.start = 0;
+        while self.end < want {
+            let read = self
+                .reader
+                .read(&mut self.buffer[self.end..])
+                .map_err(ScanError::Io)?;
+            if read == 0 {
+                break;
+            }
+            self.consumed += read;
+            if self.consumed > self.limit {
+                return Err(ScanError::TooLarge(self.limit));
+            }
+            self.end += read;
+        }
+        Ok(())
+    }
+
+    /// Whether the document goes on with `prefix`; false at its end and when
+    /// less than `prefix` is left.
+    fn starts_with(&mut self, prefix: &[u8]) -> Result<bool, ScanError> {
+        self.ensure(prefix.len())?;
+        Ok(self.buffer[self.start..self.end].starts_with(prefix))
+    }
+
+    /// Drops the next `count` bytes, which must be available.
+    fn skip(&mut self, count: usize) {
+        self.start += count;
+    }
+
+    /// Reads text up to the next `<`, which is left unread, and appends what
+    /// it reads to `sink` when one is given. False at the end of the
+    /// document; the text before it is still delivered.
+    fn read_text(&mut self, mut sink: Option<&mut Vec<u8>>) -> Result<bool, ScanError> {
+        loop {
+            self.ensure(1)?;
+            if self.start == self.end {
+                return Ok(false);
+            }
+            let chunk = &self.buffer[self.start..self.end];
+            match chunk.iter().position(|byte| *byte == b'<') {
+                Some(at) => {
+                    if let Some(sink) = sink.as_deref_mut() {
+                        sink.extend_from_slice(&chunk[..at]);
+                    }
+                    self.start += at;
+                    return Ok(true);
+                }
+                None => {
+                    if let Some(sink) = sink.as_deref_mut() {
+                        sink.extend_from_slice(chunk);
+                    }
+                    self.start = self.end;
+                }
+            }
+        }
+    }
+
+    /// Reads up to `needle`, which is consumed and not appended; the bytes
+    /// before it are appended to `sink` when one is given. False when the
+    /// document ends before `needle`, which is never empty.
+    ///
+    /// Between two reads only as much as a needle could still begin in is
+    /// kept, so a construct whose text is not wanted costs no memory at all,
+    /// and one whose text is wanted costs that text and nothing more.
+    fn read_until(&mut self, needle: &[u8], mut sink: Option<&mut Vec<u8>>) -> Result<bool, ScanError> {
+        let keep = needle.len() - 1;
+        let mut pending: Vec<u8> = Vec::new();
+        loop {
+            self.ensure(1)?;
+            if self.start == self.end {
+                return Ok(false);
+            }
+            let carried = pending.len();
+            pending.extend_from_slice(&self.buffer[self.start..self.end]);
+            if let Some(found) = find(&pending, needle) {
+                let end = found + needle.len();
+                if let Some(sink) = sink.as_deref_mut() {
+                    sink.extend_from_slice(&pending[..found]);
+                }
+                self.start += end.saturating_sub(carried);
+                return Ok(true);
+            }
+            self.start = self.end;
+            if pending.len() > keep {
+                let emit = pending.len() - keep;
+                if let Some(sink) = sink.as_deref_mut() {
+                    sink.extend_from_slice(&pending[..emit]);
+                }
+                pending.drain(..emit);
+            }
+        }
+    }
 }
 
 /// Why a catalog is not a well-formed AppStream document.
@@ -561,9 +794,9 @@ enum Target {
 }
 
 /// The leaf element whose text is being collected.
-struct Leaf<'a> {
+struct Leaf {
     /// The element's name.
-    name: &'a [u8],
+    name: Vec<u8>,
     /// Depth of the element, which is the length of the open element stack
     /// while it is open.
     depth: usize,
@@ -573,7 +806,8 @@ struct Leaf<'a> {
     text: Vec<u8>,
 }
 
-/// Takes the components out of an AppStream catalog.
+/// Takes the components out of an AppStream catalog and merges each of them
+/// into `index` as it is closed.
 ///
 /// The document must be UTF-8 XML with a `<components>` root, one
 /// `<component>` per application, and the elements documented on the module
@@ -583,72 +817,89 @@ struct Leaf<'a> {
 /// and the numeric references), which are decoded. Whitespace around a value
 /// is not part of it.
 ///
+/// The document is read from `reader` as it is parsed and never held whole:
+/// what is in memory is the piece being parsed, the component being read, and
+/// the keys `added` records for the entries the document has contributed.
+/// Callers therefore take those entries back out when this returns an error.
+///
 /// A document that is not well formed — a tag or comment that is not
 /// closed, an element that is closed inside another, a root that is not
 /// `components` — is refused with the offset of the fault. Components that
 /// are not closed at the end are dropped; the fault says so.
-fn parse_catalog(text: &[u8], limits: Limits) -> Result<Vec<Component>, CatalogFault> {
-    let mut components = Vec::new();
-    let mut stack: Vec<&[u8]> = Vec::new();
+fn parse_catalog<R: Read>(
+    reader: R,
+    limits: Limits,
+    index: &mut AppStreamIndex,
+    added: &mut Added,
+) -> Result<usize, CatalogError> {
+    let mut source = Source::new(reader, limits.decompressed);
+    let mut stack: Vec<Vec<u8>> = Vec::new();
     let mut current: Option<Component> = None;
-    let mut leaf: Option<Leaf<'_>> = None;
+    let mut leaf: Option<Leaf> = None;
+    let mut body: Vec<u8> = Vec::new();
+    let mut components = 0;
     let mut root_seen = false;
-    let mut cursor = 0;
-    let mut at = 0;
-    while at < text.len() {
-        if text[at] != b'<' {
-            at += 1;
-            continue;
+    loop {
+        let collecting = match &mut leaf {
+            Some(leaf) if stack.len() == leaf.depth => Some(&mut leaf.text),
+            _ => None,
+        };
+        if !source.read_text(collecting)? {
+            break;
         }
-        if let Some(leaf) = &mut leaf {
-            if stack.len() == leaf.depth {
-                leaf.text.extend_from_slice(&text[cursor..at]);
+        let at = source.offset();
+        if source.starts_with(b"<!--")? {
+            source.skip(4);
+            if !source.read_until(b"-->", None)? {
+                return Err(fault(at, "a comment is not closed").into());
             }
-        }
-        if text[at..].starts_with(b"<!--") {
-            let end = find(&text[at + 4..], b"-->").ok_or(fault(at, "a comment is not closed"))?;
-            at += 4 + end + 3;
-            cursor = at;
             continue;
         }
-        if text[at..].starts_with(b"<![CDATA[") {
-            let rest = &text[at + 9..];
-            let end = find(rest, b"]]>").ok_or(fault(at, "a CDATA section is not closed"))?;
-            if let Some(leaf) = &mut leaf {
-                if stack.len() == leaf.depth {
-                    leaf.text.extend_from_slice(&rest[..end]);
+        if source.starts_with(b"<![CDATA[")? {
+            source.skip(9);
+            let sink = match &mut leaf {
+                Some(leaf) if stack.len() == leaf.depth => &mut leaf.text,
+                _ => {
+                    body.clear();
+                    &mut body
                 }
+            };
+            if !source.read_until(b"]]>", Some(sink))? {
+                return Err(fault(at, "a CDATA section is not closed").into());
             }
-            at += 9 + end + 3;
-            cursor = at;
             continue;
         }
-        if text[at..].starts_with(b"<?") {
-            let end = find(&text[at + 2..], b"?>").ok_or(fault(at, "a processing instruction is not closed"))?;
-            at += 2 + end + 2;
-            cursor = at;
+        if source.starts_with(b"<?")? {
+            source.skip(2);
+            if !source.read_until(b"?>", None)? {
+                return Err(fault(at, "a processing instruction is not closed").into());
+            }
             continue;
         }
-        if text[at..].starts_with(b"<!") {
-            let end = find(&text[at + 2..], b">").ok_or(fault(at, "a declaration is not closed"))?;
-            at += 2 + end + 1;
-            cursor = at;
+        if source.starts_with(b"<!")? {
+            source.skip(2);
+            if !source.read_until(b">", None)? {
+                return Err(fault(at, "a declaration is not closed").into());
+            }
             continue;
         }
-        let end = find(&text[at + 1..], b">").ok_or(fault(at, "a tag is not closed"))?;
-        let inner = &text[at + 1..at + 1 + end];
-        at += 1 + end + 1;
-        cursor = at;
+        source.skip(1);
+        body.clear();
+        if !source.read_until(b">", Some(&mut body))? {
+            return Err(fault(at, "a tag is not closed").into());
+        }
+        let after = source.offset();
+        let inner = body.as_slice();
         if let Some(name) = inner.strip_prefix(b"/") {
             let name = trim(name);
             let Some(open) = stack.pop() else {
-                return Err(fault(at, "an element is closed that was never open"));
+                return Err(fault(after, "an element is closed that was never open").into());
             };
-            if open != name {
-                return Err(fault(at, "an element is closed inside another"));
+            if open.as_slice() != name {
+                return Err(fault(after, "an element is closed inside another").into());
             }
             if let Some(collected) = leaf.take() {
-                if collected.name == name {
+                if collected.name.as_slice() == name {
                     commit(collected, &mut current, limits);
                 } else {
                     leaf = Some(collected);
@@ -656,32 +907,33 @@ fn parse_catalog(text: &[u8], limits: Limits) -> Result<Vec<Component>, CatalogF
             }
             if name == b"component" {
                 if let Some(component) = current.take() {
-                    components.push(component);
+                    index.merge(component, added);
+                    components += 1;
                 }
             }
             continue;
         }
         let self_closing = trim(inner).ends_with(b"/");
-        let body = inner.strip_suffix(b"/").unwrap_or(inner);
-        let name = element_name(body);
+        let tag = inner.strip_suffix(b"/").unwrap_or(inner);
+        let name = element_name(tag);
         if name.is_empty() {
-            return Err(fault(at, "a tag without a name"));
+            return Err(fault(after, "a tag without a name").into());
         }
         if stack.is_empty() {
             if name != b"components" {
-                return Err(fault(at, "the catalog does not begin with a components element"));
+                return Err(fault(after, "the catalog does not begin with a components element").into());
             }
             root_seen = true;
         }
         if name == b"component" {
             if current.is_some() {
-                return Err(fault(at, "a component is opened inside another"));
+                return Err(fault(after, "a component is opened inside another").into());
             }
             current = Some(Component::default());
         } else if current.is_some() && !self_closing {
-            if let Some(target) = target_of(name, stack.last().copied(), body) {
+            if let Some(target) = target_of(name, stack.last().map(Vec::as_slice), tag) {
                 leaf = Some(Leaf {
-                    name,
+                    name: name.to_vec(),
                     depth: stack.len() + 1,
                     target,
                     text: Vec::new(),
@@ -689,20 +941,22 @@ fn parse_catalog(text: &[u8], limits: Limits) -> Result<Vec<Component>, CatalogF
             }
         }
         if !self_closing {
-            stack.push(name);
+            stack.push(name.to_vec());
         }
     }
     if !root_seen {
         return Err(CatalogFault {
             offset: 0,
             reason: "the catalog has no components element",
-        });
+        }
+        .into());
     }
     if !stack.is_empty() || current.is_some() {
         return Err(CatalogFault {
-            offset: text.len(),
+            offset: source.offset(),
             reason: "the catalog ends inside an element",
-        });
+        }
+        .into());
     }
     Ok(components)
 }
@@ -724,7 +978,7 @@ fn target_of(name: &[u8], parent: Option<&[u8]>, attributes: &[u8]) -> Option<Ta
 }
 
 /// The text of one leaf element, taken into the component being read.
-fn commit(leaf: Leaf<'_>, current: &mut Option<Component>, limits: Limits) {
+fn commit(leaf: Leaf, current: &mut Option<Component>, limits: Limits) {
     let Some(component) = current else {
         return;
     };
@@ -957,5 +1211,61 @@ mod tests {
         index.collect_flatpak(base, &mut catalogs);
         assert_eq!(catalogs, [plain]);
         assert!(index.problems().is_empty(), "{:?}", index.problems());
+    }
+
+    /// A reader that hands out at most `piece` bytes at a time, so that every
+    /// tag, text run and entity can be split across two reads.
+    struct Dribble<'a> {
+        data: &'a [u8],
+        piece: usize,
+    }
+
+    impl Read for Dribble<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let count = buffer.len().min(self.piece).min(self.data.len());
+            buffer[..count].copy_from_slice(&self.data[..count]);
+            self.data = &self.data[count..];
+            Ok(count)
+        }
+    }
+
+    /// A document that arrives in pieces is parsed as one that arrives whole:
+    /// the text of a leaf, a tag, a comment, a CDATA section and a character
+    /// reference each span two reads for some of these pieces.
+    #[test]
+    fn a_catalog_that_arrives_in_pieces_is_parsed() {
+        let text = br#"<?xml version="1.0" encoding="UTF-8"?>
+<!-- a comment with > and &lt; in it -->
+<components version="0.8">
+<component type="desktop">
+<name><![CDATA[A <b> & c]]></name>
+<description><p>text with a > and an &lt; entity</p></description>
+<launchable type="desktop-id">a.desktop</launchable>
+<categories><category>Game</category><category>Action</category></categories>
+<provides><binary>a-bin</binary><binary>a&#45;bin-two</binary></provides>
+<bundle type="flatpak">app/org.example.A/x86_64/stable</bundle>
+</component>
+</components>
+"#;
+        for piece in [1, 2, 3, 5, 7, 11, 64] {
+            let mut index = AppStreamIndex::default();
+            let mut added = Added::default();
+            let components = parse_catalog(Dribble { data: text, piece }, Limits::default(), &mut index, &mut added)
+                .expect("the catalog parses whatever the size of the pieces");
+            assert_eq!(components, 1, "one component for pieces of {piece}");
+            let application = index.application_of("a-bin").expect("the component names its executable");
+            assert_eq!(application.desktop_id, "a", "for pieces of {piece}");
+            assert_eq!(application.categories, ["Game", "Action"], "for pieces of {piece}");
+            assert_eq!(
+                index.application_of("a-bin-two").map(|application| &*application.desktop_id),
+                Some("a"),
+                "a character reference is decoded across pieces of {piece}"
+            );
+            assert_eq!(
+                index.flatpak_categories("org.example.A").map(<[String]>::to_vec),
+                Some(vec!["Game".to_owned(), "Action".to_owned()]),
+                "for pieces of {piece}"
+            );
+        }
     }
 }

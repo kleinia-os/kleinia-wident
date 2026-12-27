@@ -50,16 +50,13 @@ impl ReadMeter {
         self.read(path, SMALL_LIMIT)
     }
 
-    /// Reads at most `limit` bytes of a file the caller has already opened,
-    /// counting one read plus the bytes returned, like
-    /// [`ReadMeter::read`]. The caller opens the file, which is how a source
-    /// that must not follow a symbolic link opens it.
-    pub fn read_opened(&self, mut file: impl Read, limit: usize) -> std::io::Result<Vec<u8>> {
-        let mut buffer = Vec::with_capacity(1024);
-        let read = (&mut file).take(limit as u64).read_to_end(&mut buffer)?;
+    /// Reads a file the caller has opened through the returned reader,
+    /// counting one read when the reader is made and every byte as it is
+    /// delivered. Nothing is buffered here, so a caller that reads a file in
+    /// pieces pays for the pieces it holds and not for the whole file.
+    pub fn stream<R: Read>(&self, file: R) -> Metered<'_, R> {
         self.reads.fetch_add(1, Ordering::Relaxed);
-        self.bytes.fetch_add(read as u64, Ordering::Relaxed);
-        Ok(buffer)
+        Metered { inner: file, meter: self }
     }
 
     /// Files read so far.
@@ -75,6 +72,23 @@ impl ReadMeter {
     /// Both counters, for a before-and-after difference around one command.
     pub fn snapshot(&self) -> (u64, u64) {
         (self.reads(), self.bytes())
+    }
+}
+
+/// A reader that counts what it delivers through a [`ReadMeter`], made by
+/// [`ReadMeter::stream`]. A read of the meter counts once, however many
+/// pieces the file is delivered in.
+#[derive(Debug)]
+pub struct Metered<'a, R> {
+    inner: R,
+    meter: &'a ReadMeter,
+}
+
+impl<R: Read> Read for Metered<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buffer)?;
+        self.meter.bytes.fetch_add(read as u64, Ordering::Relaxed);
+        Ok(read)
     }
 }
 
@@ -110,5 +124,23 @@ mod tests {
         let meter = ReadMeter::new();
         assert!(meter.read_small(Path::new("/proc/self/fd")).is_err());
         assert_eq!(meter.snapshot(), (0, 0));
+    }
+
+    #[test]
+    fn a_streamed_file_is_counted_as_one_read_and_every_byte_of_it() {
+        let meter = ReadMeter::new();
+        let file = std::fs::File::open("/proc/self/status").expect("status is readable");
+        let mut reader = meter.stream(file);
+        let mut text = Vec::new();
+        let mut piece = [0u8; 16];
+        loop {
+            let read = reader.read(&mut piece).expect("status is readable");
+            if read == 0 {
+                break;
+            }
+            text.extend_from_slice(&piece[..read]);
+        }
+        assert!(!text.is_empty());
+        assert_eq!(meter.snapshot(), (1, text.len() as u64));
     }
 }
