@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 The Kleinia Authors
+[Desktop Entry]
+Type=Application
+Name=Kleinia Workloads
+Name[zh_CN]=负载识别
+Comment=See what the system is doing and what each app needs
+Comment[zh_CN]=查看系统正在做什么，以及每个应用需要什么
+TryExec=@prefix@/bin/kleinia-workloads
+Exec=kleinia-workloads
+Icon=io.kleinia.Workloads
+Terminal=false
+Categories=System;
+Keywords=workload;identification;scenario;attention;cpu;io;memory;kleinia;wident;
+StartupNotify=true
+StartupWMClass=io.kleinia.Workloads

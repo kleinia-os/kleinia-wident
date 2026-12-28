@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 The Kleinia Authors
+# kleinia-workloads — io.kleinia.Workloads（Kleinia Workloads / 负载识别）启动脚本
+#
+# 用法：kleinia-workloads [--mock SCENARIO] [--open PAGE] [--screenshot FILE]
+#                         [--locale LANG] [--theme light|dark]
+#                         [--dbus-address ADDRESS] [--version]
+#   --mock SCENARIO        进程内模拟后端，不起真实守护进程。场景：call、game、
+#                          build、none、no-focus、rule-error、empty、down、slow
+#   --open PAGE            overview、loads、scenes、rules，或 loads:<unit> 直达详情页
+#   --screenshot FILE      以 1000×700 开窗，等首帧后再等 300 ms，存 PNG 后退出 0。
+#                          需要显示（无桌面的环境用 xvfb-run -a 提供）
+#   --locale LANG          只为本次运行临时设置 LANGUAGE 并重建翻译（如 zh_CN）
+#   --theme light|dark     强制配色方案（--screenshot 时同时强制）
+#   --dbus-address ADDRESS 覆盖系统总线地址（测试用私有总线）
+#   --version              打印版本后退出
+#
+# 源码树内按脚本自身路径定位 gui/src；安装态（脚本位于 /usr/bin）回落到
+# /usr/share/kleinia-workloads/kleinia_workloads（安装布局为
+# <prefix>/share/kleinia-workloads/{kleinia_workloads,data}）。
+# 两种情况下 PYTHONPATH 都指向包的上一级目录，因此以 -m kleinia_workloads 启动，
+# 包内的相对导入与绝对导入都能成立。
+set -e
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+if [ -d "$HERE/src/kleinia_workloads" ]; then
+    PYTHONPATH="$HERE/src${PYTHONPATH:+:$PYTHONPATH}"
+    export PYTHONPATH
+    exec python3 -u -m kleinia_workloads "$@"
+fi
+if [ ! -d /usr/share/kleinia-workloads/kleinia_workloads ]; then
+    echo "kleinia-workloads: neither gui/src/kleinia_workloads (next to this script)" \
+         "nor /usr/share/kleinia-workloads/kleinia_workloads exists" >&2
+    exit 1
+fi
+PYTHONPATH="/usr/share/kleinia-workloads${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec python3 -u -m kleinia_workloads "$@"

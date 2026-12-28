@@ -1,0 +1,503 @@
+# Chinese (simplified) translations of the Kleinia Workloads app (io.kleinia.Workloads),
+# its desktop entry and its polkit action.
+# Copyright (c) 2026 The Kleinia Authors
+# This file is distributed under the same license as the io.kleinia.Workloads package.
+#
+# Entries marked obsolete (#~) are translated ahead of the page that uses
+# them; msgmerge revives them with their translation once the source
+# carries the msgid again.
+msgid ""
+msgstr ""
+"Project-Id-Version: io.kleinia.Workloads 0.1.0\n"
+"Report-Msgid-Bugs-To: https://kleinia.io/wident/issues\n"
+"POT-Creation-Date: 2026-12-28 22:08+0800\n"
+"PO-Revision-Date: 2026-12-28 21:57+0800\n"
+"Last-Translator: The Kleinia Authors\n"
+"Language-Team: Chinese (simplified)\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Video call"
+msgstr "视频通话"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Games"
+msgstr "游戏"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Video playback"
+msgstr "视频播放"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Audio playback"
+msgstr "音频播放"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Compilation"
+msgstr "编译"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Local inference"
+msgstr "本地推理"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Backup and transfer"
+msgstr "备份与传输"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Batch computing"
+msgstr "批量计算"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Virtual machines"
+msgstr "虚拟机"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Call apps that are capturing audio"
+msgstr "正在采集音频的通话应用"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Launched by Steam or similar launchers, or fullscreen with heavy GPU use"
+msgstr "由 Steam 或类似启动器启动，或全屏并大量使用 GPU"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Decoding video, or a player is producing sound"
+msgstr "正在解码视频，或播放器正在出声"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A music app is playing"
+msgstr "音乐应用正在播放"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Build tools such as make, ninja and cargo"
+msgstr "make、ninja、cargo 等构建工具"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "ollama, vLLM, llama.cpp and the like"
+msgstr "ollama、vLLM、llama.cpp 等"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "rsync, dd, cp, tar and the like"
+msgstr "rsync、dd、cp、tar 等"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Background programs using several CPU cores at once"
+msgstr "同时占用多个 CPU 核心的后台程序"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "QEMU / KVM virtual machines"
+msgstr "QEMU / KVM 虚拟机"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "You are on a video call"
+msgstr "你正在视频通话"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "You are playing a game"
+msgstr "你正在玩游戏"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "You are watching video"
+msgstr "你正在看视频"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "You are listening to music"
+msgstr "你正在听音乐"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "You are compiling code"
+msgstr "你正在编译代码"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "You are running a local model"
+msgstr "你正在运行本地模型"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "You are backing up files"
+msgstr "你正在备份文件"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "You are running batch jobs"
+msgstr "你正在运行批量任务"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "You are using a virtual machine"
+msgstr "你正在使用虚拟机"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Core rules"
+msgstr "核心规则"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Developer tools"
+msgstr "开发工具"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Game launchers"
+msgstr "游戏启动器"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "System and agents"
+msgstr "系统与智能体"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Interactive"
+msgstr "交互优先"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Throughput"
+msgstr "吞吐优先"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Background"
+msgstr "后台"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Idle"
+msgstr "空闲"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Realtime"
+msgstr "实时"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Low latency"
+msgstr "低延迟"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Mixed"
+msgstr "混合读写"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Sequential read"
+msgstr "持续读取"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Sequential write"
+msgstr "持续写入"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Almost none"
+msgstr "几乎没有"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Steady"
+msgstr "平稳"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Caching"
+msgstr "大量缓存"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Growing"
+msgstr "快速增长"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A call app that is capturing audio"
+msgstr "通话应用正在采集音频"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A music app that is playing"
+msgstr "音乐应用正在播放"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A player is decoding video or producing sound"
+msgstr "播放器正在解码视频或出声"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A game is running in the foreground"
+msgstr "游戏在前台运行"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A game launched by Steam"
+msgstr "由 Steam 启动的游戏"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Build tools such as make, ninja or cargo are running"
+msgstr "make、ninja、cargo 等构建工具正在运行"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A transfer tool such as rsync is running"
+msgstr "rsync 等传输工具正在运行"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Running in the background on one core"
+msgstr "在后台占用一个核心"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Barely using the CPU"
+msgstr "几乎不占用 CPU"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Memory use is growing fast"
+msgstr "内存占用快速增长"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Reading sequentially in bulk"
+msgstr "正在大批顺序读取"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Light reading and writing"
+msgstr "读写都很轻"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "The window is in front"
+msgstr "窗口在最前面"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "The window is visible"
+msgstr "窗口可见"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Unknown"
+msgstr "未知"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Steam game"
+msgstr "Steam 游戏"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Scenes"
+msgstr "场景"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Unknown program"
+msgstr "未知程序"
+
+#: gui/src/kleinia_workloads/fmt.py
+#, python-brace-format
+msgid "{n} s"
+msgid_plural "{n} s"
+msgstr[0] "{n} 秒"
+
+#: gui/src/kleinia_workloads/fmt.py
+#, python-brace-format
+msgid "{n} min {s} s"
+msgid_plural "{n} min {s} s"
+msgstr[0] "{n} 分 {s} 秒"
+
+#: gui/src/kleinia_workloads/fmt.py
+#, python-brace-format
+msgid "{n} min"
+msgid_plural "{n} min"
+msgstr[0] "{n} 分钟"
+
+#: gui/src/kleinia_workloads/fmt.py
+#, python-brace-format
+msgid "{n} h"
+msgid_plural "{n} h"
+msgstr[0] "{n} 小时"
+
+#: gui/src/kleinia_workloads/fmt.py
+#, python-brace-format
+msgid "held for {duration}"
+msgstr "已保持 {duration}"
+
+#: gui/src/kleinia_workloads/fmt.py
+msgid "just now"
+msgstr "刚刚"
+
+#: gui/src/kleinia_workloads/fmt.py
+#, python-brace-format
+msgid "{n} min ago"
+msgstr "{n} 分钟前"
+
+#: gui/src/kleinia_workloads/fmt.py
+#, python-brace-format
+msgid "{n} h ago"
+msgstr "{n} 小时前"
+
+#: gui/src/kleinia_workloads/fmt.py
+#, python-brace-format
+msgid "Yesterday {time}"
+msgstr "昨天 {time}"
+
+#: gui/src/kleinia_workloads/fmt.py
+msgid "Now"
+msgstr "现在"
+
+#: gui/src/kleinia_workloads/timeline.py
+msgid "Past hour: nothing was recognized"
+msgstr "过去一小时：没有识别出任何负载"
+
+#: gui/src/kleinia_workloads/timeline.py
+#, python-brace-format
+msgid "Past hour: {items}"
+msgstr "过去一小时：{items}"
+
+#: gui/locale/io.kleinia.wident.policy.in
+msgid "Reload the workload identification rules"
+msgstr "重新加载负载识别规则"
+
+#: gui/locale/io.kleinia.wident.policy.in
+msgid "Authentication is required to reload the workload identification rules."
+msgstr "重新加载负载识别规则需要身份验证。"
+
+# The messages below are translated ahead of the page that uses
+# them; msgmerge keeps them and revives them once the source
+# carries the msgid.
+#~ msgid "Copy Command Line"
+#~ msgstr "复制命令行"
+
+#~ msgid "Copied"
+#~ msgstr "已复制"
+
+#~ msgid "About Kleinia Workloads"
+#~ msgstr "关于负载识别"
+
+#~ msgid "Connecting…"
+#~ msgstr "正在连接…"
+
+#~ msgid "Reconnecting…"
+#~ msgstr "正在重新连接…"
+
+#~ msgid "Disconnected"
+#~ msgstr "已断开"
+
+#~ msgid "No particular workload"
+#~ msgstr "没有特定负载"
+
+#~ msgid "Can't tell which app you are using"
+#~ msgstr "无法判断你正在使用哪个应用"
+
+#~ msgid "Each app is still identified on its own, but the one in use may be treated as a background program."
+#~ msgstr "每个应用仍会单独识别，但正在使用的那个可能被当作后台程序"
+
+#~ msgid "The scheduler manager's Shell extension is not enabled"
+#~ msgstr "调度管理器的 Shell 扩展未启用"
+
+#~ msgid "Open Extensions"
+#~ msgstr "打开扩展"
+
+#~ msgid "Evidence"
+#~ msgstr "判断依据"
+
+#~ msgid "Past hour"
+#~ msgstr "过去一小时"
+
+#~ msgid "In front"
+#~ msgstr "在前台"
+
+#~ msgid "In the background"
+#~ msgstr "在后台"
+
+#~ msgid "Workload identification only tells what the system is doing; it never switches scheduling policies."
+#~ msgstr "负载识别只说明系统正在做什么，从不切换调度策略"
+
+#~ msgid "Each one: what it is doing and what it needs."
+#~ msgstr "每个程序：正在做什么，需要什么"
+
+#~ msgid "In use"
+#~ msgstr "正在使用"
+
+#~ msgid "Window visible"
+#~ msgstr "窗口可见"
+
+#~ msgid "Attention unknown"
+#~ msgstr "注意力未知"
+
+#~ msgid "It needs"
+#~ msgstr "它需要"
+
+#~ msgid "Confidence comes from the rules; it is not a statistical probability"
+#~ msgstr "置信度来自规则，不是统计概率"
+
+#~ msgid "Devices in use"
+#~ msgstr "正在使用的设备"
+
+#~ msgid "Microphone"
+#~ msgstr "麦克风"
+
+#~ msgid "Sound playback"
+#~ msgstr "声音播放"
+
+#~ msgid "Graphics"
+#~ msgstr "显卡"
+
+#~ msgid "Not in use"
+#~ msgstr "未使用"
+
+#~ msgid "Busy"
+#~ msgstr "繁忙"
+
+#~ msgid "Identity"
+#~ msgstr "身份"
+
+#~ msgid "System unit"
+#~ msgstr "系统单元"
+
+#~ msgid "App ID"
+#~ msgstr "应用 ID"
+
+#~ msgid "Program"
+#~ msgstr "程序"
+
+#~ msgid "No scenes are declared"
+#~ msgstr "没有声明任何场景"
+
+#~ msgid "What will it be recognized as?"
+#~ msgstr "它会被识别成什么？"
+
+#~ msgid "Type a program to see how the current rules judge it."
+#~ msgstr "输入一个程序，看看当前规则会怎么判断"
+
+#~ msgid "Program name"
+#~ msgstr "程序名"
+
+#~ msgid "Steam ID"
+#~ msgstr "Steam ID"
+
+#~ msgid "For example: cargo"
+#~ msgstr "例如：cargo"
+
+#~ msgid "Type to see the result"
+#~ msgstr "输入后查看结果"
+
+#~ msgid "Only applies to programs you run yourself; reloaded automatically after changes"
+#~ msgstr "只对你亲自运行的程序生效，改动后自动重新加载"
+
+#~ msgid "Open File"
+#~ msgstr "打开文件"
+
+#~ msgid "No rules of your own yet"
+#~ msgstr "还没有你自己的规则"
+
+#~ msgid "Open Rules Folder"
+#~ msgstr "打开规则文件夹"
+
+#~ msgid "Reload"
+#~ msgstr "重新加载"
+
+#~ msgid "Reload the system rules?"
+#~ msgstr "重新加载系统规则？"
+
+#~ msgid "Administrator rights are required. Identification keeps running while they load."
+#~ msgstr "需要管理员权限。加载期间识别会继续运行"
+
+#~ msgid "Cancel"
+#~ msgstr "取消"
+
+#~ msgid "Workload identification is not running"
+#~ msgstr "负载识别未运行"
+
+#~ msgid "Once it starts, this window shows what the system is doing. Your apps are not affected."
+#~ msgstr "启动后，这个窗口会显示系统正在做什么。你的应用不受影响"
+
+#~ msgid "Start Service"
+#~ msgstr "启动服务"
+
+#~ msgid "Nothing is running yet"
+#~ msgstr "还没有程序在运行"
+
+#~ msgid "Programs appear here once they start."
+#~ msgstr "程序启动后会出现在这里"
+
+#~ msgid "Can't read the workload list"
+#~ msgstr "无法读取负载列表"
+
+#~ msgid "Retry"
+#~ msgstr "重试"

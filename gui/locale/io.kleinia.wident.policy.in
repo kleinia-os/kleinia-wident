@@ -1,0 +1,19 @@
+<!--
+  SPDX-License-Identifier: Apache-2.0
+  Copyright (c) 2026 The Kleinia Authors
+
+  polkit action of the Reload method of io.kleinia.Classify1. The English text
+  below is the msgid set: gui/locale/po.sh update appends it to the gettext
+  template, and gui/locale/po.sh policy merges the translations into the file
+  installed as /usr/share/polkit-1/actions/io.kleinia.wident.policy.
+-->
+<action id="io.kleinia.wident.reload">
+  <description>Reload the workload identification rules</description>
+  <message>Authentication is required to reload the workload identification rules.</message>
+  <defaults>
+    <allow_any>auth_admin</allow_any>
+    <allow_inactive>auth_admin</allow_inactive>
+    <allow_active>auth_admin_keep</allow_active>
+  </defaults>
+  <annotate key="org.freedesktop.policykit.owner">io.kleinia.Wident</annotate>
+</action>

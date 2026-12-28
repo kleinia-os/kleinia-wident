@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-License-Identifier: Apache-2.0
+  Copyright (c) 2026 The Kleinia Authors
+
+  io.kleinia.Workloads-symbolic.svg — symbolic icon of Kleinia Workloads.
+  Drawn on a 16×16 grid with a 2px stroke, in the single ink colour Adwaita
+  symbolic icons use (#2e3436); the icon theme recolours it at render time.
+  The image echoes the application icon: a magnifier over three bars, that
+  is, looking at what the running programs are doing.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- lens -->
+  <circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="#2e3436" stroke-width="2"/>
+  <!-- handle, drawn from the lens outline outwards -->
+  <path d="M9.9 9.9L13.6 13.6" fill="none" stroke="#2e3436" stroke-width="2"
+        stroke-linecap="round"/>
+  <!-- the bars of the chart seen through the lens -->
+  <rect x="3.7" y="6.8" width="1.6" height="1.8" rx="0.8" fill="#2e3436"/>
+  <rect x="5.5" y="5.8" width="1.6" height="2.8" rx="0.8" fill="#2e3436"/>
+  <rect x="7.3" y="4.8" width="1.6" height="3.8" rx="0.8" fill="#2e3436"/>
+</svg>

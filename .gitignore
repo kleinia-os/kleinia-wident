@@ -6,3 +6,10 @@ build-out/
 
 # transient rendered nfpm config (just package)
 .nfpm.rendered.yaml
+
+# bytecode a test run leaves in the tree
+__pycache__/
+*.pyc
+
+# a build directory of the frontend never holds anything that ships
+gui/build/

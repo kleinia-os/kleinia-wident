@@ -1,0 +1,5 @@
+{
+  "amber": {"light": "#C27A12", "dark": "#C98526"},
+  "jade": {"light": "#0E8F80", "dark": "#1F9E8E"},
+  "other": {"light": "#A4A4AC", "dark": "#A4A4AC"}
+}

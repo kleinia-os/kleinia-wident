@@ -17,10 +17,17 @@ description: |
   needs (identity, CPU, IO and page-cache needs, attention, scenario) from
   names first and behaviour second, and publishes profiles over D-Bus
   (io.kleinia.Wident). The wident tool lints rule packs, records and replays
-  traces, and queries the daemon. Identification only; policy switching
-  lives in kleinia-schedmgr.
+  traces, and queries the daemon. A GNOME frontend, Kleinia Workloads
+  (io.kleinia.Workloads), shows what the system is doing and what each app
+  needs. Identification only; policy switching lives in kleinia-schedmgr.
 homepage: https://kleinia.io
 license: Apache-2.0
+# Weak deps only: dnf installs them on desktop images while headless hosts
+# stay untouched. gtk4 and libadwaita ship the typelibs the frontend imports.
+recommends:
+  - python3-gobject
+  - gtk4
+  - libadwaita
 depends:
   - pipewire-libs
 contents:
@@ -38,3 +45,28 @@ contents:
   # the administrator's layer, higher precedence than the vendor layer
   - type: dir
     dst: /etc/kleinia/wident/rules.d
+  # the frontend: launcher, Python package and its data under one share
+  # directory, so the launcher finds the package after installation
+  - src: build-out/stage/usr/bin/kleinia-workloads
+    dst: /usr/bin/kleinia-workloads
+  - src: build-out/stage/usr/share/kleinia-workloads
+    dst: /usr/share/kleinia-workloads
+  - src: build-out/stage/usr/share/applications/io.kleinia.Workloads.desktop
+    dst: /usr/share/applications/io.kleinia.Workloads.desktop
+  - src: build-out/stage/usr/share/icons/hicolor/scalable/apps/io.kleinia.Workloads.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/io.kleinia.Workloads.svg
+  - src: build-out/stage/usr/share/icons/hicolor/scalable/apps/io.kleinia.Workloads-symbolic.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/io.kleinia.Workloads-symbolic.svg
+  - src: build-out/stage/usr/share/metainfo/io.kleinia.Workloads.metainfo.xml
+    dst: /usr/share/metainfo/io.kleinia.Workloads.metainfo.xml
+  # the polkit action of Reload, with the translations merged in at build time
+  - src: build-out/stage/usr/share/polkit-1/actions/io.kleinia.wident.policy
+    dst: /usr/share/polkit-1/actions/io.kleinia.wident.policy
+  # explicit entry per language and domain: nfpm globs flatten
+  # subdirectories, which would strip the <lang>/LC_MESSAGES/ hierarchy
+  # gettext requires — add new languages to gui/locale/LINGUAS and list their
+  # .mo here
+  - src: build-out/stage/usr/share/locale/zh_CN/LC_MESSAGES/io.kleinia.Workloads.mo
+    dst: /usr/share/locale/zh_CN/LC_MESSAGES/io.kleinia.Workloads.mo
+    file_info:
+      mode: 0644

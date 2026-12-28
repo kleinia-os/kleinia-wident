@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-License-Identifier: Apache-2.0
+  Copyright (c) 2026 The Kleinia Authors
+-->
+<component type="desktop-application">
+  <id>io.kleinia.Workloads</id>
+  <name>Kleinia Workloads</name>
+  <name xml:lang="zh_CN">负载识别</name>
+  <summary>See what the system is doing and what each app needs</summary>
+  <summary xml:lang="zh_CN">查看系统正在做什么，以及每个应用需要什么</summary>
+  <description>
+    <p>
+      Shows what the system is doing right now: which programs are running,
+      what each one is recognized as, and what it needs. The profiles come
+      from the widentd workload identification daemon, which judges programs
+      by their names first and by their behaviour second.
+    </p>
+    <p xml:lang="zh_CN">
+      显示系统当前正在做什么：有哪些程序在运行、每个被识别成什么、需要什么资源。
+      这些画像来自 widentd 负载识别守护进程，它先按名称、再按行为判断程序。
+    </p>
+  </description>
+  <developer_name translatable="no">Kleinia</developer_name>
+  <project_license>Apache-2.0</project_license>
+  <metadata_license>CC0-1.0</metadata_license>
+  <launchable type="desktop-id">io.kleinia.Workloads.desktop</launchable>
+  <url type="homepage">https://kleinia.io/wident</url>
+  <url type="bugtracker">https://kleinia.io/wident/issues</url>
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </recommends>
+  <requires>
+    <display_length compare="ge">640</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-28">
+      <description>
+        <p>
+          First release: an overview of the workload the system is on with a
+          past-hour timeline, the list of running programs with what each one
+          needs, the scenes the rules recognize, and a page that judges a
+          program against the current rules and reloads them.
+        </p>
+        <p xml:lang="zh_CN">
+          首个版本：概览页显示系统当前的负载与过去一小时的时间线，负载页列出正在运行的程序及其需要，场景页列出规则能识别的场景，规则页可用当前规则判断一个程序并重新加载规则。
+        </p>
+      </description>
+    </release>
+  </releases>
+</component>
