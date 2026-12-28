@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: io.kleinia.Workloads 0.1.0\n"
 "Report-Msgid-Bugs-To: https://kleinia.io/wident/issues\n"
-"POT-Creation-Date: 2026-12-28 22:37+0800\n"
+"POT-Creation-Date: 2026-12-28 23:07+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -19,6 +19,14 @@ msgstr ""
 
 #: gui/src/kleinia_workloads/app.py gui/src/kleinia_workloads/window.py
 msgid "Kleinia Workloads"
+msgstr ""
+
+#: gui/src/kleinia_workloads/backend.py
+msgid "Files"
+msgstr ""
+
+#: gui/src/kleinia_workloads/backend.py
+msgid "Model gateway"
 msgstr ""
 
 #: gui/src/kleinia_workloads/catalogue.py
@@ -155,10 +163,12 @@ msgid "Throughput"
 msgstr ""
 
 #: gui/src/kleinia_workloads/catalogue.py
+#: gui/src/kleinia_workloads/pages/loads.py
 msgid "Background"
 msgstr ""
 
 #: gui/src/kleinia_workloads/catalogue.py
+#: gui/src/kleinia_workloads/pages/detail.py
 msgid "Idle"
 msgstr ""
 
@@ -255,6 +265,7 @@ msgid "The window is visible"
 msgstr ""
 
 #: gui/src/kleinia_workloads/catalogue.py
+#: gui/src/kleinia_workloads/pages/detail.py
 msgid "Unknown"
 msgstr ""
 
@@ -328,13 +339,150 @@ msgid "Now"
 msgstr ""
 
 #: gui/src/kleinia_workloads/pages/detail.py
-#: gui/src/kleinia_workloads/pages/__init__.py
-msgid "This page is not built yet"
+msgid "You are using it"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "Its window is visible"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "It is running in the background"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "Can't tell whether you are using it"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/loads.py
+msgid "Scene"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/loads.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "CPU"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/loads.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Disk"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/loads.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Memory"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "Busy"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/loads.py
+msgid "In use"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "Not in use"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "Can't read this program"
 msgstr ""
 
 #: gui/src/kleinia_workloads/pages/detail.py
 #: gui/src/kleinia_workloads/pages/__init__.py
-msgid "It arrives in a later build of the app."
+msgid "The service reported an error."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "It needs"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "Evidence"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "Confidence comes from the rules; it is not a statistical probability"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "Devices in use"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "Identity"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "This program is no longer running"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "It stopped while this page was being opened."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "Stopped loading"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "Could not start the service"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/overview.py
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "No particular workload"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#, python-brace-format
+msgid "{phrase}, and this has {held}"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#, python-brace-format
+msgid "Decided {lanes} · {rule}"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "Microphone"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "Sound playback"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "Graphics"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+msgid "System unit"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "App ID"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/loads.py
+msgid "—"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/loads.py
+msgid "Program"
 msgstr ""
 
 #: gui/src/kleinia_workloads/pages/__init__.py
@@ -359,10 +507,6 @@ msgid "The service answered with something this app does not understand."
 msgstr ""
 
 #: gui/src/kleinia_workloads/pages/__init__.py
-msgid "The service reported an error."
-msgstr ""
-
-#: gui/src/kleinia_workloads/pages/__init__.py
 #: gui/src/kleinia_workloads/widgets.py
 msgid "Can't read the workload list"
 msgstr ""
@@ -373,12 +517,47 @@ msgid "Last updated {time}"
 msgstr ""
 
 #: gui/src/kleinia_workloads/pages/__init__.py
-msgid "Stopped loading"
+msgid "This page is not built yet"
 msgstr ""
 
 #: gui/src/kleinia_workloads/pages/__init__.py
-msgid "Could not start the service"
+msgid "It arrives in a later build of the app."
 msgstr ""
+
+#: gui/src/kleinia_workloads/pages/loads.py
+msgid "Window visible"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/loads.py
+msgid "Attention unknown"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/loads.py
+msgid "Each one: what it is doing and what it needs."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/loads.py
+msgid "Search programs and scenes"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/loads.py
+#: gui/src/kleinia_workloads/pages/overview.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Nothing is running yet"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/loads.py
+#: gui/src/kleinia_workloads/pages/overview.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Programs appear here once they start."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/loads.py
+#, python-brace-format
+msgid "{n} programs are running"
+msgid_plural "{n} programs are running"
+msgstr[0] ""
+msgstr[1] ""
 
 #: gui/src/kleinia_workloads/pages/overview.py
 msgid "The scheduler manager's Shell extension is not enabled"
@@ -386,10 +565,6 @@ msgstr ""
 
 #: gui/src/kleinia_workloads/pages/overview.py
 msgid "Open Extensions"
-msgstr ""
-
-#: gui/src/kleinia_workloads/pages/overview.py
-msgid "Evidence"
 msgstr ""
 
 #: gui/src/kleinia_workloads/pages/overview.py
@@ -409,16 +584,6 @@ msgstr ""
 msgid ""
 "Workload identification only tells what the system is doing; it never "
 "switches scheduling policies."
-msgstr ""
-
-#: gui/src/kleinia_workloads/pages/overview.py
-#: gui/src/kleinia_workloads/widgets.py
-msgid "Nothing is running yet"
-msgstr ""
-
-#: gui/src/kleinia_workloads/pages/overview.py
-#: gui/src/kleinia_workloads/widgets.py
-msgid "Programs appear here once they start."
 msgstr ""
 
 #: gui/src/kleinia_workloads/pages/overview.py
@@ -442,10 +607,6 @@ msgid "{name} is in the foreground."
 msgstr ""
 
 #: gui/src/kleinia_workloads/pages/overview.py
-msgid "No particular workload"
-msgstr ""
-
-#: gui/src/kleinia_workloads/pages/overview.py
 #, python-brace-format
 msgid "You are using {name}; it is treated as an ordinary desktop app."
 msgstr ""
@@ -458,6 +619,146 @@ msgstr ""
 #: gui/src/kleinia_workloads/pages/overview.py
 msgid "Could not open the extensions app"
 msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "What will it be recognized as?"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "Type a program to see how the current rules judge it."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "Program name"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "Steam ID"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "For example: cargo"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "My rules"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid ""
+"Only applies to programs you run yourself; reloaded automatically after "
+"changes"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "System rules"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "Reload"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "Type to see the result"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+#, python-brace-format
+msgid "Judged by the “{pack}” rule pack"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "No matching rule; it will be judged by its runtime behavior"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+#, python-brace-format
+msgid "{file} was not loaded"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "Open File"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "No rules of your own yet"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "Open Rules Folder"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+#, python-brace-format
+msgid "Scenes: {n}"
+msgid_plural "Scenes: {n}"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+#, python-brace-format
+msgid "Could not open {file}"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "Could not open the rules folder"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "Reload the system rules?"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid ""
+"Administrator rights are required. Identification keeps running while they "
+"load."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Cancel"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+#, python-brace-format
+msgid "Loaded {n} rule packs"
+msgid_plural "Loaded {n} rule packs"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "Administrator rights are required"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/rules.py
+msgid "Reload was cancelled"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/scenes.py
+msgid "No scenes are declared"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/scenes.py
+msgid "A rule pack declares the scenes this window can recognize."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/scenes.py
+#, python-brace-format
+msgid "Recognizes {n} scenes"
+msgid_plural "Recognizes {n} scenes"
+msgstr[0] ""
+msgstr[1] ""
+
+#: gui/src/kleinia_workloads/pages/scenes.py
+#, python-brace-format
+msgid ""
+"{n} are happening right now. Programs it can't recognize are judged by their "
+"runtime behavior."
+msgid_plural ""
+"{n} are happening right now. Programs it can't recognize are judged by their "
+"runtime behavior."
+msgstr[0] ""
+msgstr[1] ""
 
 #: gui/src/kleinia_workloads/timeline.py
 msgid "Past hour: nothing was recognized"
@@ -500,22 +801,6 @@ msgstr ""
 
 #: gui/src/kleinia_workloads/widgets.py
 msgid "Still waiting for the service"
-msgstr ""
-
-#: gui/src/kleinia_workloads/widgets.py
-msgid "Cancel"
-msgstr ""
-
-#: gui/src/kleinia_workloads/widgets.py
-msgid "CPU"
-msgstr ""
-
-#: gui/src/kleinia_workloads/widgets.py
-msgid "Disk"
-msgstr ""
-
-#: gui/src/kleinia_workloads/widgets.py
-msgid "Memory"
 msgstr ""
 
 #: gui/src/kleinia_workloads/window.py
