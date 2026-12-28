@@ -21,8 +21,8 @@ cards. It draws with Cairo and carries the label as its accessible name, so
 a screen reader reads "In front" and not "graphic".
 
 `StatCell` and `NeedStrip` are the "what it needs" strip of the overview and
-the detail page: a card with three cells, each a caption and a value in
-`title-2 numeric`.
+the detail page: three cells — a caption and a value in `title-2 numeric` —
+between a hairline above and one below, with a vertical rule on each third.
 
 `Timeline` draws the past hour by itself in `do_snapshot`: a label column,
 one track per subject, rounded blocks per scenario interval and the wall
@@ -645,6 +645,11 @@ class StatCell(Gtk.Box):
         self.value_label = Gtk.Label(label="", xalign=0)
         self.value_label.add_css_class("title-2")
         self.value_label.add_css_class("numeric")
+        # The caption line of the style is shorter than the one the design
+        # sets for this block, so the value carries four pixels under it: with
+        # the twelve of the cell the ink of the value then sits as far from
+        # the lower rule as it does in the design.
+        self.value_label.set_margin_bottom(4)
         self.append(self.caption_label)
         self.append(self.value_label)
 
@@ -654,22 +659,25 @@ class StatCell(Gtk.Box):
 
 
 class NeedStrip(Gtk.Grid):
-    """The three needs of one subject — CPU, disk and memory — in a card.
+    """The three needs of one subject — CPU, disk and memory — as a ruled strip.
 
-    The cells are a third of the card each, separated by a hairline that sits
-    exactly on the two third marks: the grid makes its columns equally wide
-    and every cell but the first carries the separator at its leading edge.
-    The first cell starts at the left edge of the card, the others are inset
-    by one cell of the spacing scale.
+    The design draws this block without a card: one hairline above the three
+    cells, one below them and one between neighbouring cells. The grid makes
+    its three columns equally wide, so the two vertical rules land exactly on
+    the first and the second third of the strip; the first cell starts at the
+    left edge of the body and the others are inset by a step of the spacing
+    scale, which keeps every caption and value clear of the rules.
     """
 
     def __init__(self) -> None:
         super().__init__()
-        self.add_css_class("card")
         self.set_column_homogeneous(True)
         self.cpu = StatCell(_("CPU"))
         self.disk = StatCell(_("Disk"))
         self.memory = StatCell(_("Memory"))
+        top = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        top.set_hexpand(True)
+        self.attach(top, 0, 0, 3, 1)
         for index, cell in enumerate((self.cpu, self.disk, self.memory)):
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
             if index:
@@ -682,7 +690,10 @@ class NeedStrip(Gtk.Grid):
             padding.set_margin_end(18 if index < 2 else 0)
             padding.append(cell)
             row.append(padding)
-            self.attach(row, index, 0, 1, 1)
+            self.attach(row, index, 1, 1, 1)
+        bottom = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        bottom.set_hexpand(True)
+        self.attach(bottom, 0, 2, 3, 1)
 
     def set_needs(self, cpu: str, disk: str, memory: str) -> None:
         """Set the three values, as already formatted lane names."""
