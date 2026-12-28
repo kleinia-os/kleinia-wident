@@ -25,10 +25,17 @@ dropped once the window is destroyed.
 Refreshing: the only timer is one second long. It calls ``page.tick()``,
 which may move relative times and the right edge of the chart but never asks
 the service anything. Everything else is driven by the backend's ``changed``
-signal: the window marks itself dirty and refreshes the page that is on top.
-While `Gtk.Window:suspended` is set the timer stops and ``changed`` only sets
-the dirty flag; becoming visible again restarts the timer and refreshes at
-once.
+signal. Staleness is kept per page, in ``_stale``, keyed by the page name the
+page class carries (``overview``, ``loads``, ``scenes``, ``rules``; the detail
+page under its own key). A ``changed`` marks every page stale and, while the
+window is visible, refreshes the page on top of the stack; that refresh clears
+the mark of that page alone. Every other page keeps its mark, so a page that
+was away for a while still fetches when `show_page` puts it back on top, and
+only then is its mark cleared. The detail page of a program fetches as soon as
+it is pushed, so it arrives with data and its mark dropped. While
+`Gtk.Window:suspended` is set the timer stops and ``changed`` only marks the
+pages; becoming visible again restarts the timer and refreshes the page on
+top. A connection that comes up refreshes every page and clears every mark.
 """
 
 from __future__ import annotations
@@ -153,7 +160,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.open_page = open_page or "overview"
 
         self._alive = True
-        self._dirty = True
+        self._stale: set[str] = set()
         self._timer_id = 0
         self._page_index = 0
         self._pages: list = []
@@ -165,6 +172,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         self._ctx = WindowContext(self)
         self._build_ui()
+        self._mark_all_stale()
         self._install_actions()
         self._connect_backend()
         self._start_timer()
@@ -329,15 +337,20 @@ class MainWindow(Adw.ApplicationWindow):
         return unit
 
     def show_page(self, index: int, refresh: bool = True) -> None:
-        """Show the page at ``index`` and select it in the sidebar."""
+        """Show the page at ``index`` and select it in the sidebar.
+
+        A page that grew stale while another one was on top fetches again as
+        it comes back, and that refresh clears its mark; a page whose data is
+        current is left alone.
+        """
         self._page_index = index
         self.sidebar.set_selected(index)
         nav_page = self._nav_pages[index]
         if self.navigation.get_visible_page() is not nav_page:
             self.navigation.replace([nav_page])
-        if refresh and self._dirty:
-            self._pages[index].refresh()
-            self._dirty = False
+        page = self._pages[index]
+        if refresh and page.name in self._stale:
+            self._refresh_page(page)
 
     def _on_sidebar_activated(self, sidebar: Adw.Sidebar, index: int) -> None:
         if index < 0 or index >= len(self._pages):
@@ -353,6 +366,10 @@ class MainWindow(Adw.ApplicationWindow):
         self._detail_page = page
         page.connect("hidden", self._on_detail_hidden)
         self.navigation.push(page)
+        # The page fetches as it is built, so it holds data as fresh as the
+        # mark a change may have put on it while it did not exist yet.
+        if not self.is_suspended():
+            self._stale.discard(page.name)
 
     def _on_detail_hidden(self, page: DetailPage) -> None:
         if self._detail_page is page:
@@ -498,7 +515,10 @@ class MainWindow(Adw.ApplicationWindow):
                 page.refresh()
             if self._detail_page is not None:
                 self._detail_page.refresh()
-            self._dirty = False
+            if self.is_suspended():
+                self._mark_all_stale()
+            else:
+                self._stale.clear()
             if self._pending_detail is not None:
                 unit, self._pending_detail = self._pending_detail, None
                 self.open_detail(unit)
@@ -516,17 +536,39 @@ class MainWindow(Adw.ApplicationWindow):
         return False
 
     def dispatch_changed(self, kind: str, unit) -> None:
-        """Mark the window stale and refresh what is on top, if visible."""
-        self._dirty = True
+        """Mark every page stale and refresh what is on top, if visible."""
+        self._mark_all_stale()
         if self.is_suspended():
             return
         self._refresh_current()
 
+    def _mark_all_stale(self) -> None:
+        """Record that every page shows data older than the service's.
+
+        The detail page is marked under its own key while one is open; it is
+        built with a fetch of its own, so a mark it does not carry costs it
+        nothing.
+        """
+        self._stale = {page.name for page in self._pages}
+        if self._detail_page is not None:
+            self._stale.add(self._detail_page.name)
+
+    def _refresh_page(self, page) -> None:
+        """Refresh ``page`` and clear its own staleness mark.
+
+        A hidden window fetches nothing, so the mark stays until the page is
+        refreshed for real.
+        """
+        if not self._alive or self.is_suspended():
+            return
+        page.refresh()
+        self._stale.discard(page.name)
+
     def _refresh_current(self) -> None:
+        """Refresh the page on top of the stack."""
         if not self._alive:
             return
-        self.visible_page.refresh()
-        self._dirty = False
+        self._refresh_page(self.visible_page)
 
     # -- the worker thread -------------------------------------------------
 
