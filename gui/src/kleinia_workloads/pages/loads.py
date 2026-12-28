@@ -408,7 +408,7 @@ class LoadsPage(Page):
         # the count phrase is the same for one and for many programs.
         self.headline.set_label(
             ngettext(
-                "{n} programs are running", "{n} programs are running", len(profiles)
+                "{n} program is running", "{n} programs are running", len(profiles)
             ).format(n=self.ctx.formatter.count(len(profiles)))
         )
         self.model.set_rows([self._row(profile) for profile in profiles])

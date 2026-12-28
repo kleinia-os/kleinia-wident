@@ -692,15 +692,29 @@ class NeedStrip(Gtk.Grid):
 
 
 class ConfidenceMeter(Gtk.Box):
-    """The confidence of one evidence row: a level bar and a percentage."""
+    """The confidence of one evidence row: a level bar and a percentage.
+
+    The bar carries the `accent` style class and is one run of the accent
+    colour, which is how the design draws a confidence: a share of the same
+    colour the chart uses, never a verdict colour. libadwaita paints the
+    blocks above the high offset in the success colour, the blocks below the
+    low offset in the warning colour and a bar at its maximum entirely in the
+    success colour, so both offsets sit at the ends of the scale and the top
+    hundredth of the bar stays unfilled.
+    """
+
+    FULL = 0.995
 
     def __init__(self) -> None:
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL)
         self.set_spacing(6)
         self.set_valign(Gtk.Align.CENTER)
         self.bar = Gtk.LevelBar()
+        self.bar.add_css_class("accent")
         self.bar.set_min_value(0.0)
         self.bar.set_max_value(1.0)
+        self.bar.add_offset_value(Gtk.LEVEL_BAR_OFFSET_LOW, 0.0)
+        self.bar.add_offset_value(Gtk.LEVEL_BAR_OFFSET_HIGH, 1.0)
         self.bar.set_value(0.0)
         self.bar.set_size_request(64, -1)
         self.bar.set_valign(Gtk.Align.CENTER)
@@ -712,7 +726,7 @@ class ConfidenceMeter(Gtk.Box):
 
     def set_confidence(self, confidence: float, text: str) -> None:
         """Set the bar and the percentage text."""
-        value = min(1.0, max(0.0, confidence))
+        value = min(self.FULL, max(0.0, confidence))
         self.bar.set_value(value)
         self.label.set_label(text)
 

@@ -454,6 +454,15 @@ class PagesTest(unittest.TestCase):
             ["Program", "Scene", "CPU", "Disk", "Memory", ""],
         )
 
+    def test_a_single_program_is_named_in_the_singular(self):
+        window, page = self.open_page("call", "loads")
+        one = window.backend.subjects()[:1]
+        window.backend.subjects = lambda: list(one)
+        page.refresh()
+        run_loop_until(lambda: page.headline.get_label() == "1 program is running")
+        self.assertEqual(page.headline.get_label(), "1 program is running")
+        self.assertEqual(page.model.get_n_items(), 1)
+
     def test_a_row_opens_the_detail_page(self):
         window, page = self.open_page("call", "loads")
         page.table.emit("activate", 0)
@@ -595,6 +604,8 @@ class PagesTest(unittest.TestCase):
     def test_the_try_it_card_resolves_a_program(self):
         window, page = self.open_page("call", "rules")
         self.assertIsInstance(page, RulesPage)
+        self.assertIsInstance(page.entry, Adw.EntryRow)
+        self.assertEqual(page.entry.get_accessible_role(), Gtk.AccessibleRole.TEXT_BOX)
         self.assertEqual(
             labels_in(page.result), ["Type to see the result"]
         )

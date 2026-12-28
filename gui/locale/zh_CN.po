@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: io.kleinia.Workloads 0.1.0\n"
 "Report-Msgid-Bugs-To: https://kleinia.io/wident/issues\n"
-"POT-Creation-Date: 2026-12-28 23:07+0800\n"
+"POT-Creation-Date: 2026-12-28 23:28+0800\n"
 "PO-Revision-Date: 2026-12-28 21:57+0800\n"
 "Last-Translator: The Kleinia Authors\n"
 "Language-Team: Chinese (simplified)\n"
@@ -552,7 +552,7 @@ msgstr "程序启动后会出现在这里"
 
 #: gui/src/kleinia_workloads/pages/loads.py
 #, python-brace-format
-msgid "{n} programs are running"
+msgid "{n} program is running"
 msgid_plural "{n} programs are running"
 msgstr[0] "{n} 个程序正在运行"
 
@@ -630,10 +630,6 @@ msgid "Steam ID"
 msgstr "Steam ID"
 
 #: gui/src/kleinia_workloads/pages/rules.py
-msgid "For example: cargo"
-msgstr "例如：cargo"
-
-#: gui/src/kleinia_workloads/pages/rules.py
 msgid "My rules"
 msgstr "我的规则"
 
@@ -681,9 +677,9 @@ msgstr "打开规则文件夹"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 #, python-brace-format
-msgid "Scenes: {n}"
-msgid_plural "Scenes: {n}"
-msgstr[0] "场景：{n}"
+msgid "{n} scene"
+msgid_plural "{n} scenes"
+msgstr[0] "{n} 个场景"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 #, python-brace-format
@@ -709,7 +705,7 @@ msgstr "取消"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 #, python-brace-format
-msgid "Loaded {n} rule packs"
+msgid "Loaded {n} rule pack"
 msgid_plural "Loaded {n} rule packs"
 msgstr[0] "已加载 {n} 个规则包"
 
@@ -731,15 +727,15 @@ msgstr "规则包声明这个窗口能识别的场景"
 
 #: gui/src/kleinia_workloads/pages/scenes.py
 #, python-brace-format
-msgid "Recognizes {n} scenes"
+msgid "Recognizes {n} scene"
 msgid_plural "Recognizes {n} scenes"
-msgstr[0] "能认出 {n} 种场景"
+msgstr[0] "能认出 {n} 个场景"
 
 #: gui/src/kleinia_workloads/pages/scenes.py
 #, python-brace-format
-msgid "{n} are happening right now. Programs it can't recognize are judged by their runtime behavior."
+msgid "{n} is happening right now. Programs it can't recognize are judged by their runtime behavior."
 msgid_plural "{n} are happening right now. Programs it can't recognize are judged by their runtime behavior."
-msgstr[0] "现在有 {n} 种正在发生。认不出的程序会按运行时的行为处理"
+msgstr[0] "现在有 {n} 个场景正在发生。认不出的程序会按运行时的行为判断"
 
 #: gui/src/kleinia_workloads/timeline.py
 msgid "Past hour: nothing was recognized"
@@ -817,7 +813,3 @@ msgstr "重新加载负载识别规则"
 msgid "Authentication is required to reload the workload identification rules."
 msgstr "重新加载负载识别规则需要身份验证。"
 
-#, python-brace-format
-#~ msgid "{n} scene"
-#~ msgid_plural "{n} scenes"
-#~ msgstr[0] "{n} 个场景"

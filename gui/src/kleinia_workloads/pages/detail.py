@@ -17,8 +17,10 @@ group description that this number comes from the rules and is not a
 statistical probability.
 
 The two last groups stand side by side while the page is at least 600 wide and
-stack below that, which `Adw.BreakpointBin` decides without any code watching
-the width.
+stack below that. A widget learns its width a frame at a time rather than by a
+signal, so one tick callback settles the arrangement as soon as the page has
+been laid out, and `tick` — which the window runs once a second — follows a
+later resize of the window.
 
 A profile the service refuses with ``invalid`` means the program went away
 while the page was being opened; the page then shows the error state with a
@@ -32,7 +34,7 @@ import gi
 gi.require_version("Adw", "1")
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Adw, Gtk, Pango
+from gi.repository import Adw, GLib, Gtk, Pango
 
 from .. import catalogue
 from ..backend import BackendError
@@ -202,8 +204,9 @@ class DetailPage(Adw.NavigationPage):
         columns.set_homogeneous(True)
         columns.append(devices)
         columns.append(identity)
-        columns.connect("notify::width", self._on_columns_width)
         self.columns = columns
+        self._columns_width = -1
+        columns.add_tick_callback(self._on_columns_tick)
         self.body.append(columns)
 
         clamp = Adw.Clamp()
@@ -217,16 +220,24 @@ class DetailPage(Adw.NavigationPage):
         scroller.set_child(clamp)
         self.view.set_content(scroller)
 
-    def _on_columns_width(self, columns: Gtk.Box, pspec) -> None:
+    def _on_columns_tick(self, columns: Gtk.Box, clock) -> bool:
+        """Settle the arrangement once the page has been laid out."""
+        self._update_columns()
+        if self._columns_width > 0:
+            return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
+
+    def _update_columns(self) -> None:
         """Stack the devices and the identity when the page gets narrow."""
-        width = columns.get_width()
-        if width <= 0:
+        width = self.columns.get_width()
+        if width <= 0 or width == self._columns_width:
             return
+        self._columns_width = width
         narrow = width < STACK_WIDTH
-        columns.set_orientation(
+        self.columns.set_orientation(
             Gtk.Orientation.VERTICAL if narrow else Gtk.Orientation.HORIZONTAL
         )
-        columns.set_homogeneous(not narrow)
+        self.columns.set_homogeneous(not narrow)
 
     def _boxed_list(self) -> Gtk.ListBox:
         box = Gtk.ListBox()
@@ -280,7 +291,8 @@ class DetailPage(Adw.NavigationPage):
             self.view.set_state(self.view.UNAVAILABLE)
 
     def tick(self) -> None:
-        """The page shows no relative time of its own."""
+        """Follow the width of the two groups, which a resize may change."""
+        self._update_columns()
 
     def command_line(self) -> str:
         """The command line that stands for this page."""

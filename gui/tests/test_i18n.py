@@ -8,7 +8,8 @@ Checked against the files in gui/locale and gui/src:
   * every msgid a Python source passes to `_()`, `ngettext()` or the
     Formatter's `_gettext()` / `_ngettext()` wrappers is in the gettext
     template, so a string can never reach the interface without a slot to
-    translate it;
+    translate it; a counted sentence is registered as one entry whose msgid
+    is the singular and whose msgid_plural is the plural;
   * every live entry of zh_CN.po carries a translation and none is fuzzy
     (obsolete entries are translations prepared ahead of the page that will
     use them, not part of the interface yet);
@@ -170,14 +171,19 @@ class TemplateCoversSourceTest(unittest.TestCase):
     def test_plural_forms_are_in_the_template(self):
         if not os.path.exists(POT):
             self.skipTest("no template; run gui/locale/po.sh update")
-        template = {entry["msgid"] for entry in parse_catalog(POT)}
+        # A plural form is registered by the entry that pairs it with the
+        # singular: the singular is the entry's msgid and the plural is its
+        # msgid_plural.
+        pairs = {(entry["msgid"], entry["plural"])
+                 for entry in parse_catalog(POT)}
         strings = source_strings()
-        missing = sorted({(plural, where) for _, plural, where in strings
-                          if plural is not None and plural not in template})
-        for plural, where in missing:
-            with self.subTest(msgid_plural=plural):
-                self.fail("%s uses the plural form %r but the template does "
-                          "not carry it" % (where, plural))
+        missing = sorted({(text, plural, where) for text, plural, where in strings
+                          if plural is not None and (text, plural) not in pairs})
+        for text, plural, where in missing:
+            with self.subTest(msgid=text, msgid_plural=plural):
+                self.fail("%s uses %r with the plural form %r but the "
+                          "template does not carry them as one entry"
+                          % (where, text, plural))
 
 class ChineseCatalogTest(unittest.TestCase):
     def setUp(self):

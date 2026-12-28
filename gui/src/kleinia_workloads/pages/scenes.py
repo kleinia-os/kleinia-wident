@@ -204,17 +204,14 @@ class ScenesPage(Page):
             self.view.set_state(self.view.EMPTY)
             return
         codes = self._ordered(declared, ongoing)
-        # The plural form stands in for the singular as well, because the
-        # translation gate only accepts a plural string that also exists as a
-        # message id; the Chinese catalogue has a single plural form anyway.
         self.headline.set_label(
-            ngettext(
-                "Recognizes {n} scenes", "Recognizes {n} scenes", len(codes)
-            ).format(n=self.ctx.formatter.count(len(codes)))
+            ngettext("Recognizes {n} scene", "Recognizes {n} scenes", len(codes)).format(
+                n=self.ctx.formatter.count(len(codes))
+            )
         )
         self.subtitle.set_label(
             ngettext(
-                "{n} are happening right now. Programs it can't recognize are "
+                "{n} is happening right now. Programs it can't recognize are "
                 "judged by their runtime behavior.",
                 "{n} are happening right now. Programs it can't recognize are "
                 "judged by their runtime behavior.",

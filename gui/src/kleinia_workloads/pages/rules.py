@@ -83,8 +83,12 @@ class RulesPage(Page):
         self.body.append(self._build_system_rules())
 
     def _build_try_card(self) -> Gtk.Widget:
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        card.add_css_class("card")
+        # The card is one boxed list: the entry row on top and the answer
+        # below it, the way the design puts the input and the result in one
+        # rounded block with a hairline between them.
+        card = Gtk.ListBox()
+        card.add_css_class("boxed-list")
+        card.set_selection_mode(Gtk.SelectionMode.NONE)
 
         self.toggle_group = Adw.ToggleGroup()
         self.toggle_group.add(Adw.Toggle(name="comm", label=_("Program name")))
@@ -93,31 +97,27 @@ class RulesPage(Page):
         self.toggle_group.set_active_name(TOGGLE_KEYS[0])
         self.toggle_group.connect("notify::active-name", self._on_mode_changed)
 
-        self.entry = Gtk.Entry()
+        self.entry = Adw.EntryRow()
         self.entry.add_css_class("monospace")
-        self.entry.set_placeholder_text(_("For example: cargo"))
-        self.entry.set_hexpand(True)
+        # The row is the editable — it implements GtkEditable — so assistive
+        # technology meets a text box here and not a plain list item.
+        self.entry.set_accessible_role(Gtk.AccessibleRole.TEXT_BOX)
+        self.entry.add_prefix(self.toggle_group)
         self.entry.connect("changed", self._on_entry_changed)
-
-        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        head.set_spacing(12)
-        head.set_margin_top(4)
-        head.set_margin_bottom(4)
-        head.set_margin_start(12)
-        head.set_margin_end(12)
-        head.append(self.toggle_group)
-        head.append(self.entry)
 
         self.result = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.result.set_spacing(6)
-        self.result.set_margin_top(18)
+        self.result.set_margin_top(6)
         self.result.set_margin_bottom(18)
         self.result.set_margin_start(18)
         self.result.set_margin_end(18)
 
-        card.append(head)
-        card.append(Gtk.Separator())
-        card.append(self.result)
+        result_row = Gtk.ListBoxRow()
+        result_row.set_activatable(False)
+        result_row.set_child(self.result)
+
+        card.append(self.entry)
+        card.append(result_row)
         self._show_prompt()
         return card
 
@@ -343,9 +343,9 @@ class RulesPage(Page):
             count = self._scenes_per_pack.get(pack, 0)
             row = Adw.ActionRow(
                 title=catalogue.pack_name(pack),
-                subtitle=ngettext(
-                    "Scenes: {n}", "Scenes: {n}", count
-                ).format(n=self.ctx.formatter.count(count)),
+                subtitle=ngettext("{n} scene", "{n} scenes", count).format(
+                    n=self.ctx.formatter.count(count)
+                ),
             )
             row.set_activatable(False)
             suffix = Gtk.Label(label=pack)
@@ -415,10 +415,8 @@ class RulesPage(Page):
         count = len(state.rules.loaded)
         self.ctx.toast(
             ngettext(
-                "Loaded {n} rule packs", "Loaded {n} rule packs", count
-            ).format(
-                n=self.ctx.formatter.count(count)
-            )
+                "Loaded {n} rule pack", "Loaded {n} rule packs", count
+            ).format(n=self.ctx.formatter.count(count))
         )
         self.ctx.on_changed("system", None)
 
