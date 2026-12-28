@@ -20,6 +20,11 @@ Segments are merged when they touch and agree on scenario and focus, then
 clipped to the window. A segment with no scenario is drawn as the "other"
 series and has no label; the caller may still draw it as a gap.
 
+The last interval of a still-tracked subject is open: the daemon closes an
+interval only when what it describes changes, so the open one ends exactly
+at the snapshot's ``now_ms``. Such an interval keeps running until the next
+snapshot closes it, and its end therefore follows the caller's clock.
+
 `summary` is the accessible description of the whole chart: one sentence
 per scenario, by total time. The tick labels are wall clock times at the
 five positions of the chart; the last one is "Now", because the right edge
@@ -117,6 +122,25 @@ def _merge_system_segments(segments: tuple[SystemSegment, ...]) -> list[SystemSe
     return merged
 
 
+def _open_interval(
+    segments: tuple[Any, ...], snapshot_now_ms: int, now_ms: int
+) -> tuple[Any, ...]:
+    """``segments`` with the interval still open at the snapshot stretched.
+
+    The daemon writes the open interval of a subject, and the one of the
+    system track, with ``end_ms`` equal to the snapshot's ``now_ms``. That
+    interval is still running, so its end becomes the caller's ``now_ms``;
+    every other interval keeps the end it was recorded with. A caller that
+    hands an earlier ``now_ms`` than the snapshot does not shorten it.
+    """
+    if not segments:
+        return segments
+    last = segments[-1]
+    if last.end_ms != snapshot_now_ms or now_ms <= last.end_ms:
+        return segments
+    return segments[:-1] + (replace(last, end_ms=now_ms),)
+
+
 def _clip(start_ms: int, end_ms: int, start: int, end: int) -> tuple[int, int] | None:
     clipped_start = max(start_ms, start)
     clipped_end = min(end_ms, end)
@@ -185,13 +209,26 @@ def build_timeline(
     history records (it cannot say "visible"); when a unit is missing, the
     focused flags of its segments decide, and everything else falls into
     the last group. ``lookup`` is passed on to `names.display_name`.
+
+    The interval that is running at the snapshot keeps running as ``now_ms``
+    advances. The daemon publishes an interval only when it changes and ends
+    the open one at the snapshot's ``now_ms``, so a live subject whose last
+    segment ends exactly there is still in that segment: its end is taken to
+    be ``now_ms``, and it keeps growing until the next snapshot closes it and
+    opens another. The system track follows the same rule, because it carries
+    the scene of the subject in front. A subject that has already ended, and
+    a subject whose last segment stopped before the snapshot, are never
+    stretched, however far ``now_ms`` moves past them. Segment ends stay
+    clipped to the window.
     """
     window_ms = history.window_ms
     start = now_ms - window_ms
     end = now_ms
 
     system_segments: list[Segment] = []
-    for merged in _merge_system_segments(history.system):
+    for merged in _merge_system_segments(
+        _open_interval(history.system, history.now_ms, now_ms)
+    ):
         interval = _clip(merged.start_ms, merged.end_ms, start, end)
         if interval is None:
             continue
@@ -224,8 +261,11 @@ def build_timeline(
 
     subject_rows: list[tuple[int, int, str, TimelineRow]] = []
     for subject in history.subjects:
+        recorded = subject.segments
+        if subject.live:
+            recorded = _open_interval(recorded, history.now_ms, now_ms)
         clipped: list[Segment] = []
-        for merged in _merge_history_segments(subject.segments):
+        for merged in _merge_history_segments(recorded):
             interval = _clip(merged.start_ms, merged.end_ms, start, end)
             if interval is None:
                 continue
@@ -248,7 +288,7 @@ def build_timeline(
         )
         if not subject.live and total_ms == 0:
             continue
-        group, state = _attention_of(subject.unit, subject.segments, now_ms, attention)
+        group, state = _attention_of(subject.unit, recorded, now_ms, attention)
         row = TimelineRow(
             unit=subject.unit,
             name=display_name(subject, lookup),

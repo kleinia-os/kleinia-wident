@@ -67,6 +67,11 @@ class TimelineTest(unittest.TestCase):
             value, NOW, self.formatter, catalogue, lookup=unnamed, **kwargs
         )
 
+    def build_at(self, value, now_ms, **kwargs):
+        return timeline.build_timeline(
+            value, now_ms, self.formatter, catalogue, lookup=unnamed, **kwargs
+        )
+
     def test_system_row_comes_first(self):
         built = self.build(
             history(
@@ -258,6 +263,63 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(
             timeline.summary(built, self.formatter, catalogue),
             "Past hour: nothing was recognized",
+        )
+
+    def test_the_running_segment_follows_the_clock(self):
+        built = self.build_at(
+            history(
+                [subject("app-a.scope", [segment(55, 60, "build")])],
+                [system_segment(55, 60, "build")],
+            ),
+            NOW + 10 * 60_000,
+        )
+        item = built.rows[1].segments[-1]
+        self.assertEqual(item.end_ms, NOW + 10 * 60_000)
+        self.assertAlmostEqual(item.x, 45 / 60)
+        self.assertAlmostEqual(item.x + item.width, 1.0)
+        track = built.rows[0].segments[-1]
+        self.assertEqual(track.end_ms, NOW + 10 * 60_000)
+        self.assertAlmostEqual(track.x + track.width, 1.0)
+
+    def test_a_running_segment_fills_the_window_it_reaches(self):
+        built = self.build_at(
+            history([subject("app-a.scope", [segment(0, 60, "build")])]),
+            NOW + 30 * 60_000,
+        )
+        item = built.rows[1].segments[-1]
+        self.assertEqual(item.start_ms, START + 30 * 60_000)
+        self.assertEqual(item.end_ms, NOW + 30 * 60_000)
+        self.assertEqual((item.x, item.width), (0.0, 1.0))
+
+    def test_an_ended_subject_does_not_follow_the_clock(self):
+        built = self.build_at(
+            history([subject("app-a.scope", [segment(55, 60, "build")], live=False)]),
+            NOW + 10 * 60_000,
+        )
+        item = built.rows[1].segments[-1]
+        self.assertEqual(item.end_ms, NOW)
+        self.assertLess(item.x + item.width, 1.0)
+
+    def test_a_subject_whose_last_segment_stopped_does_not_follow_the_clock(self):
+        built = self.build_at(
+            history([subject("app-a.scope", [segment(45, 50, "build")])]),
+            NOW + 10 * 60_000,
+        )
+        item = built.rows[1].segments[-1]
+        self.assertEqual(item.end_ms, START + 50 * 60_000)
+        self.assertLess(item.x + item.width, 1.0)
+
+    def test_the_summary_grows_with_the_clock(self):
+        snapshot = history([subject("app-build.scope", [segment(39, 60, "build")])])
+        self.assertEqual(
+            timeline.summary(self.build(snapshot), self.formatter, catalogue),
+            "Past hour: Compilation 21 min",
+        )
+        self.assertEqual(
+            timeline.summary(
+                self.build_at(snapshot, NOW + 10 * 60_000), self.formatter, catalogue
+            ),
+            "Past hour: Compilation 31 min",
         )
 
     def test_narrow_window(self):

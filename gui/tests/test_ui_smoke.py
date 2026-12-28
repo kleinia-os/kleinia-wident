@@ -24,6 +24,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import gi
 
@@ -340,6 +341,34 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(page.need_strip.cpu.value_label.get_label(), "Interactive")
         self.assertEqual(page.need_strip.disk.value_label.get_label(), "Low latency")
         self.assertEqual(page.evidence_button.get_label(), "Evidence")
+
+    def test_the_running_segment_of_the_chart_follows_the_clock(self):
+        clock = [CLOCK]
+        backend = MockBackend("call", clock=lambda: clock[0])
+        window = MainWindow(self.app, backend, language="C", open_page="overview")
+        self.addCleanup(self.close_window, window)
+        window.present()
+        page = self.overview(window)
+        run_loop_until(lambda: page.view.state == page.view.CONTENT)
+        first = self.jitsi_end(page)
+        self.assertGreaterEqual(first, NOW)
+        clock[0] = CLOCK + 60.0
+        monotonic = time.monotonic
+        with mock.patch.object(time, "monotonic", lambda: monotonic() + 60.0):
+            before = page.now_ms()
+            page.tick()
+            after = page.now_ms()
+        later = self.jitsi_end(page)
+        self.assertGreaterEqual(later, before)
+        self.assertLessEqual(later, after)
+        self.assertGreater(later - first, 59_000)
+        self.assertGreaterEqual(later, NOW + 60_000)
+
+    def jitsi_end(self, page):
+        """The end of the last segment of the Jitsi Meet row, in ms."""
+        chart = page.timeline_widget.timeline
+        row = next(row for row in chart.rows if row.name == "Jitsi Meet")
+        return row.segments[-1].end_ms
 
     def test_rule_error_badges_the_rules_page(self):
         window = self.make_window("rule-error")
