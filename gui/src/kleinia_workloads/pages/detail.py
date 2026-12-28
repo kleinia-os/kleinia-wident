@@ -40,11 +40,12 @@ from .. import catalogue
 from ..backend import BackendError
 from ..i18n import _
 from ..widgets import ConfidenceMeter, ConnectionBanner, DataView, NeedStrip
-from . import error_description
+from . import error_description, inset_action_row
 
 __all__ = ["DetailPage", "attention_phrase", "graphics_state"]
 
 STACK_WIDTH = 600
+GROUP_RATIO = 1.3
 
 
 def attention_phrase(state: str) -> str:
@@ -72,7 +73,7 @@ def graphics_state(gpu) -> str:
     """How busy the graphics device of a profile is.
 
     The busiest engine decides: at least a quarter of the time busy reads as
-    busy, at least one twentieth as in use, anything below as idle. A profile
+    busy, at least one twentieth as active, anything below as idle. A profile
     without a GPU reading says that it does not know.
     """
     if gpu is None:
@@ -81,15 +82,19 @@ def graphics_state(gpu) -> str:
     if busiest >= 0.25:
         return _("Busy")
     if busiest >= 0.05:
-        return _("In use")
+        return _("Active")
     return _("Idle")
 
 
 def usage_state(in_use: bool | None) -> str:
-    """Whether a sound device of a profile is in use."""
+    """Whether a sound device of a profile is in use.
+
+    The wording is the one of a device, not the one of a section of the loads
+    table: "Active" and "Inactive" name the state of the device itself.
+    """
     if in_use is None:
         return _("Unknown")
-    return _("In use") if in_use else _("Not in use")
+    return _("Active") if in_use else _("Inactive")
 
 
 class DetailPage(Adw.NavigationPage):
@@ -201,10 +206,10 @@ class DetailPage(Adw.NavigationPage):
 
         columns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         columns.set_spacing(24)
-        columns.set_homogeneous(True)
         columns.append(devices)
         columns.append(identity)
         self.columns = columns
+        self.group_boxes = (devices, identity)
         self._columns_width = -1
         columns.add_tick_callback(self._on_columns_tick)
         self.body.append(columns)
@@ -237,7 +242,17 @@ class DetailPage(Adw.NavigationPage):
         self.columns.set_orientation(
             Gtk.Orientation.VERTICAL if narrow else Gtk.Orientation.HORIZONTAL
         )
-        self.columns.set_homogeneous(not narrow)
+        if narrow:
+            for box in self.group_boxes:
+                box.set_size_request(-1, -1)
+                box.set_hexpand(True)
+            return
+        # Side by side, the devices take one part of the width and the
+        # identity 1.3 of it, the proportion of the design.
+        room = width - self.columns.get_spacing()
+        devices, identity = self.group_boxes
+        devices.set_size_request(int(room / (1 + GROUP_RATIO)), -1)
+        identity.set_size_request(int(room * GROUP_RATIO / (1 + GROUP_RATIO)), -1)
 
     def _boxed_list(self) -> Gtk.ListBox:
         box = Gtk.ListBox()
@@ -355,6 +370,7 @@ class DetailPage(Adw.NavigationPage):
             )
             row.add_suffix(meter)
             row.set_activatable(False)
+            inset_action_row(row)
             self.evidence_list.append(row)
 
     def _fill_devices(self, profile) -> None:
@@ -391,8 +407,10 @@ class DetailPage(Adw.NavigationPage):
             caption = Gtk.Label(label=title, xalign=0)
             caption.add_css_class("caption")
             caption.add_css_class("dimmed")
+            caption.set_margin_top(2)
             text = Gtk.Label(label=value, xalign=0)
             text.add_css_class("monospace")
+            text.set_margin_bottom(2)
             text.set_selectable(True)
             text.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
             content.append(caption)

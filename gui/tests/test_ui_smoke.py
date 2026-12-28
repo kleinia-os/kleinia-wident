@@ -81,14 +81,14 @@ EXPECTED = {
         "view": "content",
         "connection_banner": None,
         "focus_banner": False,
-        "headline": ("No particular workload", "没有特定负载"),
+        "headline": ("No particular workload", "没有特定场景"),
     },
     "no-focus": {
         "connection": "connected",
         "view": "content",
         "connection_banner": None,
         "focus_banner": True,
-        "headline": ("Can't tell which app you are using", "无法判断你正在使用哪个应用"),
+        "headline": ("Can't tell which app you are using", "不知道你正在用哪个应用"),
     },
     "rule-error": {
         "connection": "connected",
@@ -544,11 +544,11 @@ class PagesTest(unittest.TestCase):
             values,
             [
                 "Microphone",
-                "In use",
+                "Active",
                 "Sound playback",
-                "In use",
+                "Active",
                 "Graphics",
-                "In use",
+                "Active",
             ],
         )
         identity = labels_in(detail.identity_list)

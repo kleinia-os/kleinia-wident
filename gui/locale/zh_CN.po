@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: io.kleinia.Workloads 0.1.0\n"
 "Report-Msgid-Bugs-To: https://kleinia.io/wident/issues\n"
-"POT-Creation-Date: 2026-12-28 23:41+0800\n"
+"POT-Creation-Date: 2026-12-29 00:02+0800\n"
 "PO-Revision-Date: 2026-12-28 21:57+0800\n"
 "Last-Translator: The Kleinia Authors\n"
 "Language-Team: Chinese (simplified)\n"
@@ -402,12 +402,11 @@ msgid "Busy"
 msgstr "繁忙"
 
 #: gui/src/kleinia_workloads/pages/detail.py
-#: gui/src/kleinia_workloads/pages/loads.py
-msgid "In use"
+msgid "Active"
 msgstr "使用中"
 
 #: gui/src/kleinia_workloads/pages/detail.py
-msgid "Not in use"
+msgid "Inactive"
 msgstr "未使用"
 
 #: gui/src/kleinia_workloads/pages/detail.py
@@ -543,6 +542,10 @@ msgstr "这个页面还没有实现"
 #: gui/src/kleinia_workloads/pages/__init__.py
 msgid "It arrives in a later build of the app."
 msgstr "它会在后续版本中出现。"
+
+#: gui/src/kleinia_workloads/pages/loads.py
+msgid "In use"
+msgstr "正在使用"
 
 #: gui/src/kleinia_workloads/pages/loads.py
 msgid "Window visible"

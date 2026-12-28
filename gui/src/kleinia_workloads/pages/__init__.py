@@ -61,7 +61,7 @@ from gi.repository import Adw, Gtk
 from ..i18n import _
 from ..widgets import ConnectionBanner, DataView
 
-__all__ = ["Page", "PlaceholderPage", "page_title"]
+__all__ = ["Page", "PlaceholderPage", "inset_action_row", "page_title"]
 
 
 def _page_titles() -> dict[str, str]:
@@ -95,6 +95,31 @@ def error_description(error) -> str:
     if kind == "invalid":
         return _("The service answered with something this app does not understand.")
     return _("The service reported an error.")
+
+
+def inset_action_row(row: Adw.ActionRow) -> None:
+    """Keep the two lines of an action row twelve clear of its edges.
+
+    The padding the style gives a boxed row leaves the ink of the title and of
+    the subtitle eleven pixels from the edges, one short of the twelve the
+    design asks for. Two pixels above the row and two under the subtitle line
+    make up the difference; the row keeps the padding of the style itself, so
+    the gap between two rows does not grow.
+    """
+    row.set_margin_top(2)
+    subtitle = row.get_subtitle()
+    if not subtitle:
+        return
+    stack = [row]
+    while stack:
+        widget = stack.pop()
+        if isinstance(widget, Gtk.Label) and widget.get_label() == subtitle:
+            widget.set_margin_bottom(2)
+            return
+        child = widget.get_first_child()
+        while child is not None:
+            stack.append(child)
+            child = child.get_next_sibling()
 
 
 class Page(Gtk.Box):

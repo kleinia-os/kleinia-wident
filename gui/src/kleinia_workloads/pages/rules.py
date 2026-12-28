@@ -33,7 +33,7 @@ from .. import catalogue
 from ..backend import user_rule_dir
 from ..i18n import _, ngettext
 from ..widgets import ColorDot, series_palette
-from . import Page, error_description
+from . import Page, error_description, inset_action_row
 
 __all__ = ["RulesPage", "TOGGLE_KEYS"]
 
@@ -107,10 +107,11 @@ class RulesPage(Page):
 
         self.result = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.result.set_spacing(6)
-        self.result.set_margin_top(6)
+        self.result.set_margin_top(12)
         self.result.set_margin_bottom(18)
         self.result.set_margin_start(18)
         self.result.set_margin_end(18)
+        self.result.set_size_request(-1, 88)
 
         result_row = Gtk.ListBoxRow()
         result_row.set_activatable(False)
@@ -246,6 +247,7 @@ class RulesPage(Page):
                 series_palette()[series], catalogue.scene_name(profile.scenario)
             )
             name = Gtk.Label(label=catalogue.scene_name(profile.scenario), xalign=0)
+            name.set_margin_top(2)
             name.add_css_class("title-2")
             name_row.append(dot)
             name_row.append(name)
@@ -259,6 +261,7 @@ class RulesPage(Page):
             )
         else:
             name = Gtk.Label(label=_("No particular workload"), xalign=0)
+            name.set_margin_top(2)
             name.add_css_class("title-2")
             box.append(name)
             note = Gtk.Label(
@@ -278,6 +281,7 @@ class RulesPage(Page):
             return
         box = self._clear_result()
         label = Gtk.Label(label=error_description(error), xalign=0)
+        label.set_margin_top(2)
         label.add_css_class("dimmed")
         label.set_wrap(True)
         box.append(label)
@@ -319,7 +323,9 @@ class RulesPage(Page):
             content.set_margin_start(12)
             content.set_margin_end(12)
             title = Gtk.Label(label=_("No rules of your own yet"), xalign=0)
+            title.set_margin_top(2)
             path = Gtk.Label(label=directory, xalign=0)
+            path.set_margin_bottom(2)
             path.add_css_class("monospace")
             path.add_css_class("caption")
             path.add_css_class("dimmed")
@@ -351,6 +357,7 @@ class RulesPage(Page):
                 subtitle=description,
             )
             row.set_activatable(False)
+            inset_action_row(row)
             suffix = Gtk.Label(label=pack)
             suffix.add_css_class("monospace")
             suffix.add_css_class("caption")
