@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: io.kleinia.Workloads 0.1.0\n"
 "Report-Msgid-Bugs-To: https://kleinia.io/wident/issues\n"
-"POT-Creation-Date: 2026-12-28 22:08+0800\n"
+"POT-Creation-Date: 2026-12-28 22:37+0800\n"
 "PO-Revision-Date: 2026-12-28 21:57+0800\n"
 "Last-Translator: The Kleinia Authors\n"
 "Language-Team: Chinese (simplified)\n"
@@ -19,6 +19,10 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
+
+#: gui/src/kleinia_workloads/app.py gui/src/kleinia_workloads/window.py
+msgid "Kleinia Workloads"
+msgstr "负载识别"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "Video call"
@@ -261,6 +265,7 @@ msgid "Steam game"
 msgstr "Steam 游戏"
 
 #: gui/src/kleinia_workloads/catalogue.py
+#: gui/src/kleinia_workloads/pages/__init__.py
 msgid "Scenes"
 msgstr "场景"
 
@@ -320,6 +325,134 @@ msgstr "昨天 {time}"
 msgid "Now"
 msgstr "现在"
 
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "This page is not built yet"
+msgstr "这个页面还没有实现"
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "It arrives in a later build of the app."
+msgstr "它会在后续版本中出现。"
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "Overview"
+msgstr "概览"
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "Loads"
+msgstr "负载"
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "Rules"
+msgstr "规则"
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+#: gui/src/kleinia_workloads/window.py
+msgid "The workload identification service is not reachable."
+msgstr "联系不上负载识别服务。"
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "The service answered with something this app does not understand."
+msgstr "服务返回了本程序无法识别的数据。"
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "The service reported an error."
+msgstr "服务报告了一个错误。"
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Can't read the workload list"
+msgstr "无法读取负载列表"
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+#, python-brace-format
+msgid "Last updated {time}"
+msgstr "上次更新于 {time}"
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "Stopped loading"
+msgstr "已停止加载"
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "Could not start the service"
+msgstr "无法启动服务"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "The scheduler manager's Shell extension is not enabled"
+msgstr "调度管理器的 Shell 扩展未启用"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "Open Extensions"
+msgstr "打开扩展"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "Evidence"
+msgstr "判断依据"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "Past hour"
+msgstr "过去一小时"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "In front"
+msgstr "在前台"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "In the background"
+msgstr "在后台"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "Workload identification only tells what the system is doing; it never switches scheduling policies."
+msgstr "负载识别只说明系统正在做什么，从不切换调度策略"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Nothing is running yet"
+msgstr "还没有程序在运行"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Programs appear here once they start."
+msgstr "程序启动后会出现在这里"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "Can't tell which app you are using"
+msgstr "无法判断你正在使用哪个应用"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "Each app is still identified on its own, but the one in use may be treated as a background program."
+msgstr "每个应用仍会单独识别，但正在使用的那个可能被当作后台程序"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#, python-brace-format
+msgid "{name} is in the foreground and is using the microphone."
+msgstr "{name} 在最前面，并且正在使用麦克风。"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#, python-brace-format
+msgid "{name} is in the foreground."
+msgstr "{name} 在最前面。"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "No particular workload"
+msgstr "没有特定负载"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#, python-brace-format
+msgid "You are using {name}; it is treated as an ordinary desktop app."
+msgstr "你在使用 {name}，按普通桌面应用处理。"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#, python-brace-format
+msgid "{name} needs"
+msgstr "{name} 需要"
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "Could not open the extensions app"
+msgstr "无法打开扩展应用"
+
 #: gui/src/kleinia_workloads/timeline.py
 msgid "Past hour: nothing was recognized"
 msgstr "过去一小时：没有识别出任何负载"
@@ -329,6 +462,81 @@ msgstr "过去一小时：没有识别出任何负载"
 msgid "Past hour: {items}"
 msgstr "过去一小时：{items}"
 
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Connecting…"
+msgstr "正在连接…"
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Reconnecting…"
+msgstr "正在重新连接…"
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Disconnected"
+msgstr "已断开"
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Retry"
+msgstr "重试"
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Workload identification is not running"
+msgstr "负载识别未运行"
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Once it starts, this window shows what the system is doing. Your apps are not affected."
+msgstr "启动后，这个窗口会显示系统正在做什么。你的应用不受影响"
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Start Service"
+msgstr "启动服务"
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Still waiting for the service"
+msgstr "仍在等待服务"
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Cancel"
+msgstr "取消"
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "CPU"
+msgstr "CPU"
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Disk"
+msgstr "磁盘"
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Memory"
+msgstr "内存"
+
+#: gui/src/kleinia_workloads/window.py
+msgid "Main Menu"
+msgstr "主菜单"
+
+# The messages below are translated ahead of the page that uses
+# them; msgmerge keeps them and revives them once the source
+# carries the msgid.
+#: gui/src/kleinia_workloads/window.py
+msgid "Copy Command Line"
+msgstr "复制命令行"
+
+#: gui/src/kleinia_workloads/window.py
+msgid "About Kleinia Workloads"
+msgstr "关于负载识别"
+
+#: gui/src/kleinia_workloads/window.py
+msgid "Copied"
+msgstr "已复制"
+
+#: gui/src/kleinia_workloads/window.py
+msgid "The Kleinia Authors"
+msgstr "The Kleinia Authors"
+
+#: gui/src/kleinia_workloads/window.py
+msgid "Shows what the system is doing and what each program needs."
+msgstr "显示系统正在做什么，以及每个程序需要什么。"
+
 #: gui/locale/io.kleinia.wident.policy.in
 msgid "Reload the workload identification rules"
 msgstr "重新加载负载识别规则"
@@ -336,60 +544,6 @@ msgstr "重新加载负载识别规则"
 #: gui/locale/io.kleinia.wident.policy.in
 msgid "Authentication is required to reload the workload identification rules."
 msgstr "重新加载负载识别规则需要身份验证。"
-
-# The messages below are translated ahead of the page that uses
-# them; msgmerge keeps them and revives them once the source
-# carries the msgid.
-#~ msgid "Copy Command Line"
-#~ msgstr "复制命令行"
-
-#~ msgid "Copied"
-#~ msgstr "已复制"
-
-#~ msgid "About Kleinia Workloads"
-#~ msgstr "关于负载识别"
-
-#~ msgid "Connecting…"
-#~ msgstr "正在连接…"
-
-#~ msgid "Reconnecting…"
-#~ msgstr "正在重新连接…"
-
-#~ msgid "Disconnected"
-#~ msgstr "已断开"
-
-#~ msgid "No particular workload"
-#~ msgstr "没有特定负载"
-
-#~ msgid "Can't tell which app you are using"
-#~ msgstr "无法判断你正在使用哪个应用"
-
-#~ msgid "Each app is still identified on its own, but the one in use may be treated as a background program."
-#~ msgstr "每个应用仍会单独识别，但正在使用的那个可能被当作后台程序"
-
-#~ msgid "The scheduler manager's Shell extension is not enabled"
-#~ msgstr "调度管理器的 Shell 扩展未启用"
-
-#~ msgid "Open Extensions"
-#~ msgstr "打开扩展"
-
-#~ msgid "Evidence"
-#~ msgstr "判断依据"
-
-#~ msgid "Past hour"
-#~ msgstr "过去一小时"
-
-#~ msgid "In front"
-#~ msgstr "在前台"
-
-#~ msgid "In the background"
-#~ msgstr "在后台"
-
-#~ msgid "Workload identification only tells what the system is doing; it never switches scheduling policies."
-#~ msgstr "负载识别只说明系统正在做什么，从不切换调度策略"
-
-#~ msgid "Each one: what it is doing and what it needs."
-#~ msgstr "每个程序：正在做什么，需要什么"
 
 #~ msgid "In use"
 #~ msgstr "正在使用"
@@ -399,9 +553,6 @@ msgstr "重新加载负载识别规则需要身份验证。"
 
 #~ msgid "Attention unknown"
 #~ msgstr "注意力未知"
-
-#~ msgid "It needs"
-#~ msgstr "它需要"
 
 #~ msgid "Confidence comes from the rules; it is not a statistical probability"
 #~ msgstr "置信度来自规则，不是统计概率"
@@ -477,27 +628,3 @@ msgstr "重新加载负载识别规则需要身份验证。"
 
 #~ msgid "Administrator rights are required. Identification keeps running while they load."
 #~ msgstr "需要管理员权限。加载期间识别会继续运行"
-
-#~ msgid "Cancel"
-#~ msgstr "取消"
-
-#~ msgid "Workload identification is not running"
-#~ msgstr "负载识别未运行"
-
-#~ msgid "Once it starts, this window shows what the system is doing. Your apps are not affected."
-#~ msgstr "启动后，这个窗口会显示系统正在做什么。你的应用不受影响"
-
-#~ msgid "Start Service"
-#~ msgstr "启动服务"
-
-#~ msgid "Nothing is running yet"
-#~ msgstr "还没有程序在运行"
-
-#~ msgid "Programs appear here once they start."
-#~ msgstr "程序启动后会出现在这里"
-
-#~ msgid "Can't read the workload list"
-#~ msgstr "无法读取负载列表"
-
-#~ msgid "Retry"
-#~ msgstr "重试"

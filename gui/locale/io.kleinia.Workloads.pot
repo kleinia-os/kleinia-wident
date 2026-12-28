@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: io.kleinia.Workloads 0.1.0\n"
 "Report-Msgid-Bugs-To: https://kleinia.io/wident/issues\n"
-"POT-Creation-Date: 2026-12-28 22:08+0800\n"
+"POT-Creation-Date: 2026-12-28 22:37+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,6 +16,10 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: gui/src/kleinia_workloads/app.py gui/src/kleinia_workloads/window.py
+msgid "Kleinia Workloads"
+msgstr ""
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "Video call"
@@ -259,6 +263,7 @@ msgid "Steam game"
 msgstr ""
 
 #: gui/src/kleinia_workloads/catalogue.py
+#: gui/src/kleinia_workloads/pages/__init__.py
 msgid "Scenes"
 msgstr ""
 
@@ -322,6 +327,138 @@ msgstr ""
 msgid "Now"
 msgstr ""
 
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "This page is not built yet"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/detail.py
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "It arrives in a later build of the app."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "Overview"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "Loads"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "Rules"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+#: gui/src/kleinia_workloads/window.py
+msgid "The workload identification service is not reachable."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "The service answered with something this app does not understand."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "The service reported an error."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Can't read the workload list"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+#, python-brace-format
+msgid "Last updated {time}"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "Stopped loading"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/__init__.py
+msgid "Could not start the service"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "The scheduler manager's Shell extension is not enabled"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "Open Extensions"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "Evidence"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "Past hour"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "In front"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "In the background"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid ""
+"Workload identification only tells what the system is doing; it never "
+"switches scheduling policies."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Nothing is running yet"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Programs appear here once they start."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "Can't tell which app you are using"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid ""
+"Each app is still identified on its own, but the one in use may be treated "
+"as a background program."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#, python-brace-format
+msgid "{name} is in the foreground and is using the microphone."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#, python-brace-format
+msgid "{name} is in the foreground."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "No particular workload"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#, python-brace-format
+msgid "You are using {name}; it is treated as an ordinary desktop app."
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+#, python-brace-format
+msgid "{name} needs"
+msgstr ""
+
+#: gui/src/kleinia_workloads/pages/overview.py
+msgid "Could not open the extensions app"
+msgstr ""
+
 #: gui/src/kleinia_workloads/timeline.py
 msgid "Past hour: nothing was recognized"
 msgstr ""
@@ -329,6 +466,80 @@ msgstr ""
 #: gui/src/kleinia_workloads/timeline.py
 #, python-brace-format
 msgid "Past hour: {items}"
+msgstr ""
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Connecting…"
+msgstr ""
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Reconnecting…"
+msgstr ""
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Disconnected"
+msgstr ""
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Retry"
+msgstr ""
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Workload identification is not running"
+msgstr ""
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid ""
+"Once it starts, this window shows what the system is doing. Your apps are "
+"not affected."
+msgstr ""
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Start Service"
+msgstr ""
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Still waiting for the service"
+msgstr ""
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Cancel"
+msgstr ""
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "CPU"
+msgstr ""
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Disk"
+msgstr ""
+
+#: gui/src/kleinia_workloads/widgets.py
+msgid "Memory"
+msgstr ""
+
+#: gui/src/kleinia_workloads/window.py
+msgid "Main Menu"
+msgstr ""
+
+#: gui/src/kleinia_workloads/window.py
+msgid "Copy Command Line"
+msgstr ""
+
+#: gui/src/kleinia_workloads/window.py
+msgid "About Kleinia Workloads"
+msgstr ""
+
+#: gui/src/kleinia_workloads/window.py
+msgid "Copied"
+msgstr ""
+
+#: gui/src/kleinia_workloads/window.py
+msgid "The Kleinia Authors"
+msgstr ""
+
+#: gui/src/kleinia_workloads/window.py
+msgid "Shows what the system is doing and what each program needs."
 msgstr ""
 
 #: gui/locale/io.kleinia.wident.policy.in
