@@ -153,23 +153,39 @@ impl Log {
     }
 
     /// Records a published profile. The first profile of a subject opens a
-    /// segment and fixes the names it is listed under; every later profile
-    /// whose scenario or attention differs closes the open segment and
-    /// opens the next one. Publishing the same values again leaves the open
-    /// segment alone.
+    /// segment; every later profile whose scenario or attention differs
+    /// closes the open segment and opens the next one. Publishing the same
+    /// values again leaves the open segment alone.
+    ///
+    /// The names a subject is listed under are the first ones it is known
+    /// by, not necessarily those of its first profile: a subject that was
+    /// already running when the daemon started is published once before its
+    /// identity has been resolved, so a `desktop_id` or an `exe` that is
+    /// still `None` is filled in by the first later profile that carries
+    /// one. A name that is already known is never replaced: an application
+    /// does not change its id, and a subject that ends keeps the name it
+    /// was known by.
     pub fn profile(&self, unit: &str, profile: &Profile) {
         let now = self.wall.now_ms();
         let scenario = profile.scenario.clone();
         let focused = profile.attention.state == Attention::Focused;
+        let desktop_id = profile.identity.desktop_id.clone();
+        let exe = profile.identity.exe.first().map(|exe| executable_name(exe));
         let mut state = lock(&self.state);
         let record = state.subjects.entry(unit.to_owned()).or_insert_with(|| SubjectRecord {
-            desktop_id: profile.identity.desktop_id.clone(),
-            exe: profile.identity.exe.first().map(|exe| executable_name(exe)),
+            desktop_id: desktop_id.clone(),
+            exe: exe.clone(),
             live: true,
             segments: Vec::new(),
             open: None,
         });
         record.live = true;
+        if record.desktop_id.is_none() {
+            record.desktop_id = desktop_id;
+        }
+        if record.exe.is_none() {
+            record.exe = exe;
+        }
         let unchanged = record
             .open
             .as_ref()
@@ -715,7 +731,22 @@ mod tests {
     }
 
     #[test]
-    fn a_subject_is_listed_under_the_names_it_was_first_seen_with() {
+    fn a_subject_takes_the_identity_it_learns_later() {
+        let (wall, log) = history();
+        wall.0.store(1_000, Ordering::Relaxed);
+        log.profile("u", &profile("u", Some("build"), Attention::Focused));
+        let mut known = profile("u", Some("build"), Attention::Focused);
+        known.identity.desktop_id = Some("org.gnome.Console".to_owned());
+        known.identity.exe = vec!["/usr/bin/cargo".to_owned()];
+        wall.0.store(2_000, Ordering::Relaxed);
+        log.profile("u", &known);
+        let subject = &log.history(60_000).subjects[0];
+        assert_eq!(subject.desktop_id.as_deref(), Some("org.gnome.Console"));
+        assert_eq!(subject.exe.as_deref(), Some("cargo"), "the file name of the first executable");
+    }
+
+    #[test]
+    fn a_subject_keeps_the_first_identity_it_is_known_by() {
         let (wall, log) = history();
         let mut first = profile("u", Some("build"), Attention::Focused);
         first.identity.desktop_id = Some("org.gnome.Console".to_owned());
@@ -729,7 +760,23 @@ mod tests {
         log.profile("u", &later);
         let subject = &log.history(60_000).subjects[0];
         assert_eq!(subject.desktop_id.as_deref(), Some("org.gnome.Console"));
-        assert_eq!(subject.exe.as_deref(), Some("cargo"), "the file name, as first seen");
+        assert_eq!(subject.exe.as_deref(), Some("cargo"), "the file name, as first known");
+    }
+
+    #[test]
+    fn an_ended_subject_keeps_the_identity_it_was_known_by() {
+        let (wall, log) = history();
+        let mut known = profile("u", Some("build"), Attention::Focused);
+        known.identity.desktop_id = Some("org.gnome.Console".to_owned());
+        known.identity.exe = vec!["/usr/bin/cargo".to_owned()];
+        wall.0.store(1_000, Ordering::Relaxed);
+        log.profile("u", &known);
+        wall.0.store(2_000, Ordering::Relaxed);
+        log.removed("u");
+        let subject = &log.history(60_000).subjects[0];
+        assert!(!subject.live);
+        assert_eq!(subject.desktop_id.as_deref(), Some("org.gnome.Console"));
+        assert_eq!(subject.exe.as_deref(), Some("cargo"));
     }
 
     #[test]

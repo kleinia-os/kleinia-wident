@@ -583,12 +583,15 @@ pub struct SubjectSegment {
 pub struct HistorySubject {
     /// Subject identifier, see [`Manager::subject_id`].
     pub unit: String,
-    /// Desktop id the subject was first seen with, `null` when it had none.
-    /// It does not follow later changes: an application does not change id,
-    /// and a subject that ends keeps the name it was known by.
+    /// Desktop id the subject was first known by, `null` when none is known
+    /// yet. A profile published before the identity is resolved leaves it
+    /// `null` until a later one carries the id; an id that is already known
+    /// is not replaced, since an application does not change it and a
+    /// subject that ends keeps the name it was known by.
     pub desktop_id: Option<String>,
-    /// File name of the first executable the subject was first seen with,
-    /// `null` when it had none. It does not follow later changes either.
+    /// File name of the first executable the subject was first known by,
+    /// `null` when none is known yet. It is filled in and kept under the
+    /// same rule as [`HistorySubject::desktop_id`].
     pub exe: Option<String>,
     /// Whether the subject is still tracked. A subject that ended stays in
     /// the history for as long as it has segments inside the window.
