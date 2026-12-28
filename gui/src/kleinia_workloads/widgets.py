@@ -638,7 +638,7 @@ class StatCell(Gtk.Box):
     def __init__(self, caption: str = "") -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.set_hexpand(True)
-        self.set_spacing(2)
+        self.set_spacing(6)
         self.caption_label = Gtk.Label(label=caption, xalign=0)
         self.caption_label.add_css_class("caption")
         self.caption_label.add_css_class("dimmed")
@@ -653,27 +653,36 @@ class StatCell(Gtk.Box):
         self.value_label.set_label(value)
 
 
-class NeedStrip(Gtk.Box):
-    """The three needs of one subject — CPU, disk and memory — in a card."""
+class NeedStrip(Gtk.Grid):
+    """The three needs of one subject — CPU, disk and memory — in a card.
+
+    The cells are a third of the card each, separated by a hairline that sits
+    exactly on the two third marks: the grid makes its columns equally wide
+    and every cell but the first carries the separator at its leading edge.
+    The first cell starts at the left edge of the card, the others are inset
+    by one cell of the spacing scale.
+    """
 
     def __init__(self) -> None:
-        super().__init__(orientation=Gtk.Orientation.HORIZONTAL)
+        super().__init__()
         self.add_css_class("card")
-        self.set_spacing(18)
-        self.set_margin_top(6)
-        self.set_margin_bottom(6)
-        self.set_margin_start(18)
-        self.set_margin_end(18)
+        self.set_column_homogeneous(True)
         self.cpu = StatCell(_("CPU"))
         self.disk = StatCell(_("Disk"))
         self.memory = StatCell(_("Memory"))
         for index, cell in enumerate((self.cpu, self.disk, self.memory)):
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
             if index:
-                separator = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
-                separator.set_margin_top(6)
-                separator.set_margin_bottom(6)
-                self.append(separator)
-            self.append(cell)
+                row.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+            padding = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            padding.set_hexpand(True)
+            padding.set_margin_top(12)
+            padding.set_margin_bottom(12)
+            padding.set_margin_start(0 if index == 0 else 18)
+            padding.set_margin_end(18 if index < 2 else 0)
+            padding.append(cell)
+            row.append(padding)
+            self.attach(row, index, 0, 1, 1)
 
     def set_needs(self, cpu: str, disk: str, memory: str) -> None:
         """Set the three values, as already formatted lane names."""
@@ -734,7 +743,7 @@ class Timeline(Gtk.Widget):
     ROW_HEIGHT = 38
     SYSTEM_HEIGHT = 58
     AXIS_HEIGHT = 26
-    TRACK_INSET = 6
+    TRACK_INSET = 0
 
     def __init__(self) -> None:
         super().__init__()

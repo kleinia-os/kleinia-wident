@@ -44,6 +44,8 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
+from . import names
+from .backend import user_rule_dir
 from .fmt import Formatter
 from .i18n import _
 from .pages.detail import DetailPage
@@ -57,6 +59,8 @@ __all__ = ["APP_ID", "VERSION", "MainWindow", "WindowContext", "active_language"
 
 APP_ID = "io.kleinia.Workloads"
 VERSION = "0.1.0"
+SIDEBAR_WIDTH = 220
+BADGE_HEIGHT = 16
 PAGE_CLASSES = (OverviewPage, LoadsPage, ScenesPage, RulesPage)
 
 
@@ -98,9 +102,21 @@ class WindowContext:
         """Show ``message`` in a toast above the window content."""
         self._window.show_toast(message)
 
-    def open_detail(self, unit: str) -> None:
+    def open_detail(self, unit: str, title: str | None = None) -> None:
         """Push the detail page of ``unit`` onto the navigation stack."""
-        self._window.open_detail(unit)
+        self._window.open_detail(unit, title)
+
+    def display_name(self, subject) -> str:
+        """What to call a subject: the backend's name first, then the lookup."""
+        return self._window.display_name(subject)
+
+    def unit_name(self, unit: str | None) -> str | None:
+        """The name the backend gives ``unit``, or ``None`` when it has none."""
+        return self._window.unit_name(unit)
+
+    def lookup(self, desktop_id: str):
+        """Resolve a desktop id to a name, preferring the backend's names."""
+        return self._window.lookup(desktop_id)
 
     def set_badge(self, page: str, text: str | None, style: str = "badge") -> None:
         """Set or clear the small label after a sidebar item."""
@@ -143,6 +159,9 @@ class MainWindow(Adw.ApplicationWindow):
         self._pages: list = []
         self._nav_pages: list[Adw.NavigationPage] = []
         self._badges: dict[str, Gtk.Label] = {}
+        self._name_cache: dict[str, tuple[str, str | None] | None] = {}
+        self._detail_page: DetailPage | None = None
+        self._pending_detail: str | None = None
 
         self._ctx = WindowContext(self)
         self._build_ui()
@@ -150,6 +169,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._connect_backend()
         self._start_timer()
         self.show_page(self._initial_index(), refresh=False)
+        self._pending_detail = self._open_detail_unit()
 
         self.connect("notify::suspended", self._on_suspended_changed)
         self.connect("close-request", self._on_close_request)
@@ -159,6 +179,8 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _build_ui(self) -> None:
         self.split = Adw.NavigationSplitView()
+        self.split.set_min_sidebar_width(SIDEBAR_WIDTH)
+        self.split.set_max_sidebar_width(SIDEBAR_WIDTH)
         self.sidebar = Adw.Sidebar()
 
         section = Adw.SidebarSection()
@@ -283,6 +305,13 @@ class MainWindow(Adw.ApplicationWindow):
                 return index
         return 0
 
+    def _open_detail_unit(self) -> str | None:
+        """The unit ``--open loads:UNIT`` names, if the command line did."""
+        _, sep, unit = self.open_page.partition(":")
+        if not sep or not unit:
+            return None
+        return unit
+
     def show_page(self, index: int, refresh: bool = True) -> None:
         """Show the page at ``index`` and select it in the sidebar."""
         self._page_index = index
@@ -300,11 +329,65 @@ class MainWindow(Adw.ApplicationWindow):
         self.show_page(index)
         self.split.set_show_content(True)
 
-    def open_detail(self, unit: str) -> None:
+    def open_detail(self, unit: str, title: str | None = None) -> None:
         """Push the detail page of ``unit`` onto the navigation stack."""
         if not self._alive:
             return
-        self.navigation.push(DetailPage(self._ctx, unit))
+        page = DetailPage(self._ctx, unit, title)
+        self._detail_page = page
+        page.connect("hidden", self._on_detail_hidden)
+        self.navigation.push(page)
+
+    def _on_detail_hidden(self, page: DetailPage) -> None:
+        if self._detail_page is page:
+            self._detail_page = None
+
+    @property
+    def detail_page(self) -> DetailPage | None:
+        """The detail page on top of the stack, or ``None``."""
+        return self._detail_page
+
+    @property
+    def visible_page(self):
+        """The page the user is looking at: a detail page or a sidebar page."""
+        if self._detail_page is not None and (
+            self.navigation.get_visible_page() is self._detail_page
+        ):
+            return self._detail_page
+        return self.current_page
+
+    # -- the names of subjects ---------------------------------------------
+
+    def unit_name(self, unit: str | None) -> str | None:
+        """The name the backend gives ``unit``, or ``None`` when it has none.
+
+        The mock backend knows the programs of the design by name; the real
+        one does not, and the window resolves their names through
+        `names.display_name` instead.
+        """
+        if not unit:
+            return None
+        names_table = getattr(self.backend, "display_names", None)
+        if not names_table:
+            return None
+        return names_table.get(unit)
+
+    def lookup(self, desktop_id: str):
+        """Resolve a desktop id to ``(name, icon)``, the backend's names first."""
+        if desktop_id not in self._name_cache:
+            self._name_cache[desktop_id] = names.default_lookup(desktop_id)
+        override = getattr(self.backend, "desktop_names", None)
+        if override and desktop_id in override:
+            return (override[desktop_id], None)
+        return self._name_cache[desktop_id]
+
+    def display_name(self, subject) -> str:
+        """The name of a `Profile` or a `HistorySubject` in this window."""
+        name = self.unit_name(getattr(subject, "unit", None))
+        if name:
+            return name
+        return names.display_name(subject, self.lookup)
+
 
     def set_badge(self, page: str, text: str | None, style: str = "badge") -> None:
         """Set the small label after a sidebar item, or remove it."""
@@ -324,6 +407,10 @@ class MainWindow(Adw.ApplicationWindow):
         if label is None:
             label = Gtk.Label(label=text)
             label.add_css_class(style)
+            # The badge decorates the row and must not make it taller than
+            # the rows without one: the label keeps its own height.
+            label.set_valign(Gtk.Align.CENTER)
+            label.set_size_request(-1, BADGE_HEIGHT)
             self._badges[page] = label
             item.set_suffix(label)
         label.set_label(text)
@@ -360,7 +447,11 @@ class MainWindow(Adw.ApplicationWindow):
         self.run_worker(self.backend.system_state, self._apply_badges, None)
 
     def _apply_badges(self, state) -> None:
-        rejected = len(state.rules.rejected)
+        rejected = sum(
+            1
+            for pack in state.rules.rejected
+            if pack.path.startswith(user_rule_dir() + os.sep)
+        )
         self.set_badge("rules", self.formatter.count(rejected) if rejected else None)
         self.set_badge(
             "loads", self.formatter.count(state.subjects) if state.subjects else None,
@@ -383,11 +474,18 @@ class MainWindow(Adw.ApplicationWindow):
         self.connection = state
         for page in self._pages:
             page.on_connection(state)
+        if self._detail_page is not None:
+            self._detail_page.on_connection(state)
         if state == "connected":
             self._refresh_badges()
             for page in self._pages:
                 page.refresh()
+            if self._detail_page is not None:
+                self._detail_page.refresh()
             self._dirty = False
+            if self._pending_detail is not None:
+                unit, self._pending_detail = self._pending_detail, None
+                self.open_detail(unit)
         elif state != "reconnecting":
             self.set_badge("rules", None)
             self.set_badge("loads", None)
@@ -411,7 +509,7 @@ class MainWindow(Adw.ApplicationWindow):
     def _refresh_current(self) -> None:
         if not self._alive:
             return
-        self.current_page.refresh()
+        self.visible_page.refresh()
         self._dirty = False
 
     # -- the worker thread -------------------------------------------------
@@ -453,7 +551,7 @@ class MainWindow(Adw.ApplicationWindow):
     def _on_tick(self) -> bool:
         if not self._alive:
             return False
-        self.current_page.tick()
+        self.visible_page.tick()
         return True
 
     def _on_suspended_changed(self, window: Gtk.Window, pspec) -> None:

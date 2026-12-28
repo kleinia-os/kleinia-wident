@@ -21,6 +21,7 @@ chart keeps sliding towards the present without asking the service again.
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 
 import gi
 
@@ -52,13 +53,13 @@ class OverviewPage(Page):
         self._profile = None
         self._anchor_ms = 0
         self._anchor_monotonic = 0.0
-        self._name_cache: dict[str, tuple[str, str | None] | None] = {}
 
     # -- the page ----------------------------------------------------------
 
     def build(self) -> None:
+        self.body.set_margin_top(12)
         self.headline = Gtk.Label(xalign=0)
-        self.headline.add_css_class("title-2")
+        self.headline.add_css_class("title-1")
         self.headline.set_wrap(True)
         self.headline.set_hexpand(True)
         self.subtitle = Gtk.Label(xalign=0)
@@ -201,9 +202,10 @@ class OverviewPage(Page):
         return names.display_name(self._profile, self._lookup)
 
     def _lookup(self, desktop_id: str):
-        if desktop_id not in self._name_cache:
-            self._name_cache[desktop_id] = names.default_lookup(desktop_id)
-        return self._name_cache[desktop_id]
+        """Resolve a desktop id through the window's cache and its backend."""
+        if self.ctx is None:
+            return names.default_lookup(desktop_id)
+        return self.ctx.lookup(desktop_id)
 
     def _render_blocks(self) -> None:
         state = self._system
@@ -266,7 +268,11 @@ class OverviewPage(Page):
         chart = timeline_module.build_timeline(
             self._history, now_ms, self.ctx.formatter, catalogue, self._lookup
         )
-        self.timeline_widget.set_timeline(chart, now_ms)
+        rows = tuple(
+            replace(row, name=self.ctx.unit_name(row.unit) or row.name)
+            for row in chart.rows
+        )
+        self.timeline_widget.set_timeline(replace(chart, rows=rows), now_ms)
 
     # -- actions -----------------------------------------------------------
 

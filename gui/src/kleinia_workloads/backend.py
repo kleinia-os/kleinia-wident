@@ -32,13 +32,15 @@ scenario uses to exercise the loading states.
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
 from gi.repository import Gio, GLib, GObject
 
-from . import model
+from . import catalogue, model
+from .i18n import _
 from .model import History, Profile, SystemState
 
 BUS_NAME = "io.kleinia.Wident"
@@ -614,8 +616,36 @@ _DECLARED_SCENES: tuple[tuple[str, str], ...] = (
 
 _LOADED_PACKS = (_CORE, _DEV, _GAMES, "io.kleinia.apps.launchers", _SYSTEM)
 
-_RULE_ERROR_PATH = "~/.local/share/kleinia/wident/rules.d/my-tools.json"
+# The directory the daemon reads the rule packs of the user from, and the
+# pack that the ``rule-error`` scenario reports as refused. The path is real:
+# the rules page lists a rejected pack only when it sits in that directory.
+_USER_RULE_DIR = ("kleinia", "wident", "rules.d")
+_RULE_ERROR_FILE = "my-tools.json"
 _RULE_ERROR_REASON = "line 12: invalid regular expression"
+
+
+def user_rule_dir() -> str:
+    """The directory the user's own rule packs are read from."""
+    return os.path.join(GLib.get_user_data_dir(), *_USER_RULE_DIR)
+
+
+def _mock_display_names() -> dict[str, str]:
+    """The names the mock scenes show, by unit.
+
+    None of these subjects has a desktop entry on the machine the mock runs
+    on, so `names.display_name` would fall back to the executable name; the
+    mock carries the names the design shows and the pages ask it first. The
+    table is built per call, because the names are translated.
+    """
+    return {
+        "app-org.jitsi.JitsiMeet.scope": "Jitsi Meet",
+        "app-steam-game.scope": catalogue.steam_game(),
+        "app-org.gnome.Console-2.scope": "cargo build",
+        "app-org.gnome.Decibels.scope": "Decibels",
+        "dbus-:1.2-org.gnome.Nautilus@0.service": _("Files"),
+        "run-u214.service": "rsync",
+        "llmgwd.service": _("Model gateway"),
+    }
 
 
 def _profile_dict(fixture: _Fixture, attention: str) -> dict[str, Any]:
@@ -715,6 +745,32 @@ class MockBackend(Backend):
         self._rejected = scenario == "rule-error"
 
     # -- the state of the mock ---------------------------------------------
+
+    @property
+    def display_names(self) -> dict[str, str]:
+        """The name of each mock subject, by unit.
+
+        The pages consult this before they fall back to `names.display_name`,
+        which resolves installed desktop entries and would name these
+        subjects after their executable.
+        """
+        return _mock_display_names()
+
+    @property
+    def desktop_names(self) -> dict[str, str]:
+        """The same names by desktop id, for lookups that only get an id.
+
+        The chart of the overview page resolves names through
+        `names.display_name`, whose lookup receives the desktop id; this
+        table lets that lookup answer with the mock's name. Subjects without
+        a desktop id (a Steam game, a system service) are named by unit.
+        """
+        names = self.display_names
+        return {
+            fixture.desktop_id: names[fixture.unit]
+            for fixture in _FIXTURES.values()
+            if fixture.desktop_id and fixture.unit in names
+        }
 
     def _now_ms(self) -> int:
         return int(self._clock() * 1_000)
@@ -849,7 +905,7 @@ class MockBackend(Backend):
             (
                 model.RejectedPack(
                     pack="my-tools",
-                    path=_RULE_ERROR_PATH,
+                    path=os.path.join(user_rule_dir(), _RULE_ERROR_FILE),
                     reason=_RULE_ERROR_REASON,
                 ),
             )
