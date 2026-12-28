@@ -821,6 +821,23 @@ class Timeline(Gtk.Widget):
     Clicking a subject row calls the callback with its unit. Hovering shows a
     `Gtk.Popover` naming the moment and what was running then.
 
+    The bubble follows the pointer: it hangs `POPOVER_GAP` below it with its
+    centre on it, flips above it when the window has no room below, and is
+    moved along both axes until it lies inside the allocation of the toplevel
+    window. Nothing in that contract assumes where the widget sits in the
+    window; the bounds of the two come from `Gtk.Widget.compute_bounds`.
+
+    GTK puts an arrowless popover against the rectangle it points to rather
+    than at the pointer, and the bubble is bigger than its content box, so the
+    placement needs the four numbers below. They were measured on GTK 4.24.1
+    at scale 1 by driving a real window and reading back the bounds of the
+    popover: it is `POPOVER_FRAME` larger than the natural size of the content
+    box in each direction (the padding and the border of the popover node),
+    its centre is `POPOVER_CENTRE_BIAS` to the right of the centre of the
+    rectangle, and it keeps `POPOVER_EDGE` between itself and that rectangle —
+    below the rectangle for ``BOTTOM``, and below the top edge of the
+    rectangle for ``TOP``, where it grows upwards.
+
     The whole widget is one image to assistive technology: its role is
     ``img`` and its label is `timeline.summary` of the chart it shows.
     """
@@ -833,6 +850,15 @@ class Timeline(Gtk.Widget):
     SYSTEM_GAP = 4
     AXIS_HEIGHT = 22
     TRACK_INSET = 0
+    # The placement of the hover bubble, measured on GTK 4.24.1 at scale 1;
+    # the class docstring says how they were taken and what each one covers.
+    # POPOVER_GAP is the distance from the pointer to the bubble, the number
+    # the eye reads; POPOVER_EDGE is GTK's own distance from the rectangle it
+    # points to, which the rectangle is built to compensate.
+    POPOVER_GAP = 5
+    POPOVER_EDGE = 4
+    POPOVER_FRAME = 18
+    POPOVER_CENTRE_BIAS = 4.5
 
     def __init__(self) -> None:
         super().__init__()
@@ -1096,6 +1122,29 @@ class Timeline(Gtk.Widget):
         return self._popover
 
     def _show_popover(self, ratio: float, x: float, y: float) -> None:
+        """Show what ran at ``ratio`` in a bubble steered to the pointer.
+
+        The bubble is placed by hand because GTK does not keep an arrowless
+        popover inside the window of the widget it is parented to. The
+        contract, in the coordinates of :class:`Timeline`, with ``(x, y)`` the
+        pointer:
+
+        * it hangs below the pointer, `POPOVER_GAP` away from it, its
+          horizontal centre on the pointer; it flips above the pointer when
+          the window has no room for it below;
+        * it is then moved along both axes until it lies inside the
+          allocation of the toplevel window, so it never reaches over the
+          label column into the sidebar and never spills out of the window.
+
+        GTK positions an arrowless popover against the rectangle it points
+        to, not at the pointer, so `_popover_rectangle` turns the wanted
+        position of the bubble into a one pixel rectangle that steers it.
+        That rectangle is filled in field by field: PyGObject ignores every
+        keyword argument of a ``Gdk.Rectangle`` — ``Gdk.Rectangle(x=…, y=…,
+        width=…, height=…)`` silently yields an all zero rectangle, which
+        pins the bubble to the top left corner of the widget and makes it
+        cover the first row of the chart.
+        """
         chart = self._timeline
         if chart is None or self._formatter is None:
             return
@@ -1125,10 +1174,76 @@ class Timeline(Gtk.Widget):
                     label = Gtk.Label(label=text, xalign=0)
                     box.append(label)
                     break
+        width, height = self._popover_extent()
+        left, top, above = self._popover_placement(x, y, width, height)
+        popover.set_position(
+            Gtk.PositionType.TOP if above else Gtk.PositionType.BOTTOM
+        )
         popover.set_pointing_to(
-            Gdk.Rectangle(x=int(x), y=int(y), width=1, height=1)
+            self._popover_rectangle(left, top, width, height, above)
         )
         popover.popup()
+
+    def _popover_extent(self) -> tuple[float, float]:
+        """The size the bubble takes, estimated from its content box."""
+        box = self._popover_box
+        width = box.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
+        height = box.measure(Gtk.Orientation.VERTICAL, width)[1]
+        return width + self.POPOVER_FRAME, height + self.POPOVER_FRAME
+
+    def _popover_placement(
+        self, x: float, y: float, width: float, height: float
+    ) -> tuple[float, float, bool]:
+        """Where the bubble of ``width`` by ``height`` goes, and whether above.
+
+        The position is in the coordinates of :class:`Timeline`, the space the
+        rectangle of the popover points in; the window is clamped against in
+        its own coordinates, through `Gtk.Widget.compute_bounds`, so the widget
+        may sit anywhere in it. The pointer is in the coordinates of the
+        widget.
+        """
+        window = self.get_root()
+        _, bounds = self.compute_bounds(window)
+        window_width = float(window.get_width())
+        window_height = float(window.get_height())
+        pointer_x = bounds.get_x() + x
+        pointer_y = bounds.get_y() + y
+        above = pointer_y + self.POPOVER_GAP + height > window_height
+        left = pointer_x - width / 2
+        left = max(0.0, min(left, window_width - width - 1))
+        if above:
+            top = pointer_y - self.POPOVER_GAP - height
+        else:
+            top = pointer_y + self.POPOVER_GAP
+        # A pixel of slack on the far edges absorbs the rounding GTK does when
+        # it centres the bubble on the rectangle.
+        top = max(0.0, min(top, window_height - height - 1))
+        return left - bounds.get_x(), top - bounds.get_y(), above
+
+    def _popover_rectangle(
+        self, left: float, top: float, width: float, height: float, above: bool
+    ) -> Gdk.Rectangle:
+        """The one pixel rectangle that steers the bubble to ``(left, top)``.
+
+        Built field by field, since PyGObject ignores keyword arguments of a
+        boxed ``Gdk.Rectangle``. The offsets are the measured behaviour of GTK
+        4.24.1, recorded on the class: the bubble is centred on the rectangle
+        plus `POPOVER_CENTRE_BIAS`, and it grows away from the rectangle by
+        `POPOVER_EDGE` — one pixel below the rectangle for ``BOTTOM``, one
+        pixel below its top edge for ``TOP``, where the bubble extends upwards
+        from there.
+        """
+        rectangle = Gdk.Rectangle()
+        rectangle.width = 1
+        rectangle.height = 1
+        rectangle.x = int(
+            round(left + width / 2 - self.POPOVER_CENTRE_BIAS - 0.5)
+        )
+        if above:
+            rectangle.y = int(round(top + height - self.POPOVER_EDGE))
+        else:
+            rectangle.y = int(round(top - self.POPOVER_EDGE - 1))
+        return rectangle
 
     def _hide_popover(self) -> None:
         if self._popover is not None and self._popover.get_visible():
