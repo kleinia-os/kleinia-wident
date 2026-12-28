@@ -153,6 +153,32 @@ def walk(widget):
         child = child.get_next_sibling()
 
 
+def centre_of(window, widget):
+    """The point in the coordinates of ``window`` at the centre of ``widget``."""
+    found, bounds = widget.compute_bounds(window)
+    if not found:
+        raise AssertionError("%r is not laid out inside the window" % (widget,))
+    return (
+        bounds.get_x() + bounds.get_width() / 2,
+        bounds.get_y() + bounds.get_height() / 2,
+    )
+
+
+def picked_at(window, widget):
+    """What the pointer reaches at the centre of ``widget``, as GTK picks it."""
+    x, y = centre_of(window, widget)
+    return window.pick(x, y, Gtk.PickFlags.DEFAULT)
+
+
+def reaches(picked, target):
+    """Whether ``picked`` is ``target`` itself or one of its descendants."""
+    while picked is not None:
+        if picked is target:
+            return True
+        picked = picked.get_parent()
+    return False
+
+
 def suggested_buttons(root):
     """The mapped buttons of ``root`` that carry the suggested-action class."""
     return [
@@ -396,12 +422,75 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(status_page.get_title(), "Workload identification is not running")
         button = status_page.get_child()
         self.assertEqual(button.get_label(), "Start Service")
+        pump(0.5)
+        self.assertTrue(
+            reaches(picked_at(window, button), button),
+            "the pointer reaches the Start Service button",
+        )
         button.emit("clicked")
         run_loop_until(lambda: window.connection == "connected")
         run_loop_until(lambda: page.view.state == page.view.CONTENT)
         self.assertEqual(window.connection, "connected")
         self.assertEqual(page.view.state, page.view.CONTENT)
         self.assertFalse(page.banner.revealed)
+
+    # -- what the pointer reaches after a change of state ------------------
+
+    def test_the_start_button_is_hit_after_content_gives_way(self):
+        # The view had shown the overview and the layer of the content is the
+        # one underneath the one of the unavailable page, or the other way
+        # round, depending on how many times the view has switched; the layer
+        # that has faded out must not take the click of the layer on top.
+        window = self.make_window("call")
+        page = self.overview(window)
+        run_loop_until(lambda: page.view.state == page.view.CONTENT)
+        window.backend.emit(
+            "connection-changed", "disconnected", "the service has stopped"
+        )
+        run_loop_until(lambda: page.view.state == page.view.UNAVAILABLE)
+        pump(0.5)
+        self.assertEqual(page.view.state, page.view.UNAVAILABLE)
+        button = page.view.unavailable_page.get_child()
+        self.assertEqual(button.get_label(), "Start Service")
+        self.assertTrue(
+            reaches(picked_at(window, button), button),
+            "the pointer reaches the Start Service button",
+        )
+
+    def test_the_retry_button_is_hit_after_content_gives_way(self):
+        window = self.make_window("call")
+        page = self.overview(window)
+        run_loop_until(lambda: page.view.state == page.view.CONTENT)
+        page.view.set_error(
+            "Can't read the workload list",
+            "The service reported an error.",
+            page.refresh,
+        )
+        page.view.set_state(page.view.ERROR)
+        pump(0.5)
+        self.assertEqual(page.view.state, page.view.ERROR)
+        retry = page.view.error_page.get_child()
+        self.assertEqual(retry.get_label(), "Retry")
+        self.assertTrue(
+            reaches(picked_at(window, retry), retry),
+            "the pointer reaches the Retry button",
+        )
+
+    def test_the_content_is_hit_after_the_unavailable_page_gives_way(self):
+        window = self.make_window("down")
+        page = self.overview(window)
+        run_loop_until(lambda: page.view.state == page.view.UNAVAILABLE)
+        pump(0.5)
+        page.view.unavailable_page.get_child().emit("clicked")
+        run_loop_until(lambda: page.view.state == page.view.CONTENT)
+        pump(0.5)
+        self.assertEqual(page.view.state, page.view.CONTENT)
+        evidence = page.evidence_button
+        self.assertEqual(evidence.get_label(), "Evidence")
+        self.assertTrue(
+            reaches(picked_at(window, evidence), evidence),
+            "the pointer reaches the Evidence button of the overview",
+        )
 
     def test_slow_scenario_shows_the_spinner_after_three_hundred_ms(self):
         window = self.make_window("slow", present=False)

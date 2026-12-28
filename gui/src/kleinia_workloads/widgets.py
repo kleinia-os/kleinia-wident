@@ -236,6 +236,21 @@ class DataView(Gtk.Box):
     forth neither rebuilds nor loses them. Switching crossfades the outgoing
     widget out and the incoming one in over 150 ms.
 
+    The two states that crossfade live in two `Gtk.Revealer`s stacked in one
+    `Gtk.Overlay`, and the one being shown alternates between them. Only the
+    state being shown may answer the pointer and be read out, and `Gtk.Overlay`
+    stacks its children in insertion order without any way to reorder them, so
+    the view does not let that order decide: presenting a state makes its layer
+    targetable (`Gtk.Widget.set_can_target(True)`) and takes the layer it
+    replaces out of the hit test at once (`set_can_target(False)`), then hides
+    that layer (`Gtk.Widget.set_visible(False)`) as soon as its fade out has
+    finished, which is when `Gtk.Revealer:child-revealed` turns false. A hidden
+    layer is neither hit nor read out, and the crossfade itself is untouched,
+    because a layer only hides once its child is fully revealed-off. Showing a
+    state unhides its layer first, then reveals the child. So a state that is
+    leaving never takes a click that belongs to the state arriving, in either
+    direction and whatever order the two layers happen to sit in.
+
     Loading reveals its parts on a timer: the spinner after 300 ms, a
     progress bar and a sentence after two seconds, a Cancel button after ten.
     Cancel calls the handler the caller installed, if any, and returns to the
@@ -280,6 +295,8 @@ class DataView(Gtk.Box):
             host.set_hexpand(True)
             host.set_vexpand(True)
             revealer.set_child(host)
+            revealer.set_visible(False)
+            revealer.connect("notify::child-revealed", self._on_child_revealed)
             if index == 0:
                 self._overlay.set_child(revealer)
             else:
@@ -600,9 +617,21 @@ class DataView(Gtk.Box):
     def _current_host_child(self) -> Gtk.Widget | None:
         return self._hosts[self._front].get_first_child()
 
+    def _on_child_revealed(self, revealer: Gtk.Revealer, _pspec) -> None:
+        """Take a layer that has finished fading out out of the picture.
+
+        A hidden widget is not hit by the pointer and is not in the
+        accessibility tree; the layer is shown again by `_present` before its
+        child is revealed, so nothing visible is ever hidden for long.
+        """
+        if not revealer.get_child_revealed():
+            revealer.set_visible(False)
+
     def _present(self, widget: Gtk.Widget) -> None:
         if self._current_host_child() is widget:
             return
+        incoming = self._revealers[1 - self._front]
+        outgoing = self._revealers[self._front]
         target = self._hosts[1 - self._front]
         stale = target.get_first_child()
         while stale is not None:
@@ -612,8 +641,11 @@ class DataView(Gtk.Box):
         if widget.get_parent() is not None:
             widget.get_parent().remove(widget)
         target.append(widget)
-        self._revealers[1 - self._front].set_reveal_child(True)
-        self._revealers[self._front].set_reveal_child(False)
+        outgoing.set_can_target(False)
+        incoming.set_visible(True)
+        incoming.set_can_target(True)
+        incoming.set_reveal_child(True)
+        outgoing.set_reveal_child(False)
         self._front = 1 - self._front
 
 
