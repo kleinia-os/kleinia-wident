@@ -233,6 +233,17 @@ class MainWindow(Adw.ApplicationWindow):
         )
         narrow.add_setter(self.split, "collapsed", True)
         self.add_breakpoint(narrow)
+        self.split.connect("notify::collapsed", self._on_collapsed_changed)
+
+    def _on_collapsed_changed(self, split: Adw.NavigationSplitView, pspec) -> None:
+        """Keep the page on screen when the window is too narrow for the sidebar.
+
+        In the collapsed state the split view shows one of its two pages. The
+        design keeps the page visible and opens the sidebar over it from the
+        header bar, so a window that collapses starts on the content.
+        """
+        if split.get_collapsed():
+            split.set_show_content(True)
 
     def _wrap_page(self, page) -> Adw.NavigationPage:
         nav_page = Adw.NavigationPage(title=page_title(page.title))

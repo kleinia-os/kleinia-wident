@@ -12,8 +12,11 @@ colour scheme, ``--dbus-address`` points the real backend at another bus and
 ``--screenshot FILE`` opens the window at its default 1000×700, waits for the
 first frame and 300 ms more, renders the widget tree with
 `Gtk.WidgetPaintable` and `Gsk.Renderer.render_texture`, writes the PNG and
-quits. It needs a display (CI and the screenshot matrix use Xvfb); the theme
-defaults to light so a run without ``--theme`` is still deterministic.
+quits. ``--size WIDTHxHEIGHT`` gives that window another size, so the narrow
+layouts and the minimum window can be captured; it belongs to
+``--screenshot`` and is rejected without it. A screenshot needs a display
+(CI and the screenshot matrix use Xvfb); the theme defaults to light so a run
+without ``--theme`` is still deterministic.
 
 The application is `NON_UNIQUE`, so several instances can run side by side in
 a test, and it handles the command line itself, because the options have to
@@ -62,6 +65,8 @@ class WorkloadsApp(Adw.Application):
         self._open: str | None = None
         self._language: str | None = None
         self._dbus_address: str | None = None
+        self._width: int = DEFAULT_WIDTH
+        self._height: int = DEFAULT_HEIGHT
         self._add_options()
 
     def _add_options(self) -> None:
@@ -106,6 +111,14 @@ class WorkloadsApp(Adw.Application):
             "light|dark",
         )
         self.add_main_option(
+            "size",
+            "\0",
+            GLib.OptionFlags.NONE,
+            GLib.OptionArg.STRING,
+            "Open the screenshot window at WIDTHxHEIGHT instead of 1000x700",
+            "WIDTHxHEIGHT",
+        )
+        self.add_main_option(
             "dbus-address",
             "\0",
             GLib.OptionFlags.NONE,
@@ -143,6 +156,7 @@ class WorkloadsApp(Adw.Application):
         self._dbus_address = value("dbus-address")
         language = value("locale")
         theme = value("theme")
+        size = value("size")
 
         if self._mock is not None and self._mock not in MOCK_SCENARIOS:
             command_line.printerr_literal(
@@ -162,6 +176,17 @@ class WorkloadsApp(Adw.Application):
                 f"kleinia-workloads: unknown theme {theme!r}; expected light or dark\n"
             )
             return 2
+        if size is not None:
+            if self._screenshot is None:
+                command_line.printerr_literal(
+                    "kleinia-workloads: --size needs --screenshot\n"
+                )
+                return 2
+            try:
+                self._width, self._height = parse_size(size)
+            except ValueError as error:
+                command_line.printerr_literal(f"kleinia-workloads: {error}\n")
+                return 2
 
         if language is not None:
             self._language = language
@@ -192,6 +217,7 @@ class WorkloadsApp(Adw.Application):
         self.window = MainWindow(
             self, backend, language=self._language, open_page=self._open
         )
+        self.window.set_default_size(self._width, self._height)
         self.window.present()
         if self._screenshot is not None:
             GLib.timeout_add(SCREENSHOT_DELAY_MS, self._capture)
@@ -223,6 +249,25 @@ class WorkloadsApp(Adw.Application):
             self.screenshot_ok = True
         self.quit()
         return False
+
+
+def parse_size(text: str) -> tuple[int, int]:
+    """The ``WIDTHxHEIGHT`` of ``--size``, as two positive integers.
+
+    Raises `ValueError` with a sentence naming the offending text; the caller
+    prints it and exits non-zero, because a size the window cannot take is a
+    mistake in the command line and not something to fall back from.
+    """
+    parts = text.lower().split("x")
+    if len(parts) != 2:
+        raise ValueError(f"--size {text!r} is not WIDTHxHEIGHT")
+    try:
+        width, height = int(parts[0]), int(parts[1])
+    except ValueError:
+        raise ValueError(f"--size {text!r} is not WIDTHxHEIGHT") from None
+    if width <= 0 or height <= 0:
+        raise ValueError(f"--size {text!r} is not WIDTHxHEIGHT")
+    return width, height
 
 
 PAGE_NAMES = tuple(page_class.name for page_class in PAGE_CLASSES)

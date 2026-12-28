@@ -17,6 +17,7 @@ PNG it writes; both need a display, so the whole module skips itself when
 """
 
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -685,44 +686,56 @@ class PagesTest(unittest.TestCase):
 class ScreenshotTest(unittest.TestCase):
     """The screenshot runner of the launcher."""
 
-    def run_screenshot(self, language, theme, scenario="call", page="overview"):
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "shot.png")
-            environment = dict(os.environ)
-            environment["KLEINIA_WORKLOADS_LOCALEDIR"] = LOCALE_DIR
-            environment["GDK_BACKEND"] = "x11"
-            environment["PYTHONPATH"] = SRC
-            if language == "zh_CN":
-                environment["LANG"] = "zh_CN.UTF-8"
-            else:
-                environment["LANG"] = "C.UTF-8"
-            environment.pop("LANGUAGE", None)
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "kleinia_workloads",
-                    "--mock",
-                    scenario,
-                    "--open",
-                    page,
-                    "--theme",
-                    theme,
-                    "--locale",
-                    language,
-                    "--screenshot",
-                    path,
-                ],
-                cwd=ROOT,
-                env=environment,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=60,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertTrue(os.path.isfile(path))
-            self.assertEqual(png_size(path), (1000, 700))
+    def screenshot(self, language, theme, scenario="call", page="overview",
+                   size=None, screenshot=True):
+        """Run the launcher once; return the PNG path and the process result."""
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, True)
+        path = os.path.join(directory, "shot.png")
+        environment = dict(os.environ)
+        environment["KLEINIA_WORKLOADS_LOCALEDIR"] = LOCALE_DIR
+        environment["GDK_BACKEND"] = "x11"
+        environment["PYTHONPATH"] = SRC
+        environment["LANG"] = "zh_CN.UTF-8" if language == "zh_CN" else "C.UTF-8"
+        environment.pop("LANGUAGE", None)
+        command = [
+            sys.executable,
+            "-m",
+            "kleinia_workloads",
+            "--mock",
+            scenario,
+            "--open",
+            page,
+            "--theme",
+            theme,
+            "--locale",
+            language,
+        ]
+        if screenshot:
+            command.extend(["--screenshot", path])
+        if size is not None:
+            command.extend(["--size", size])
+        result = subprocess.run(
+            command,
+            cwd=ROOT,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=60,
+        )
+        return path, result
+
+    def run_screenshot(self, language, theme, scenario="call", page="overview",
+                       size=None):
+        path, result = self.screenshot(language, theme, scenario, page, size)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(os.path.isfile(path))
+        expected = (1000, 700)
+        if size is not None:
+            expected = tuple(int(part) for part in size.split("x"))
+        self.assertEqual(png_size(path), expected)
+        return path
 
     def test_screenshot_english_light(self):
         self.run_screenshot("C", "light")
@@ -734,6 +747,20 @@ class ScreenshotTest(unittest.TestCase):
         for page in ("overview", "loads", "scenes", "rules"):
             with self.subTest(page=page):
                 self.run_screenshot("C", "light", "none", page)
+
+    def test_screenshot_takes_the_size_it_is_given(self):
+        # The half of a 1280 screen and the smallest window the app allows.
+        for size in ("680x700", "640x480"):
+            with self.subTest(size=size):
+                self.run_screenshot("C", "light", size=size)
+
+    def test_size_belongs_to_the_screenshot(self):
+        path, result = self.screenshot(
+            "C", "light", page="loads", screenshot=False, size="680x700"
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--size needs --screenshot", result.stderr)
+        self.assertFalse(os.path.exists(path))
 
 
 if __name__ == "__main__":
