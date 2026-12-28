@@ -53,6 +53,7 @@ class OverviewPage(Page):
         self._history = None
         self._profile = None
         self._attention: dict[str, str] = {}
+        self._names: dict[str, str] = {}
         self._anchor_ms = 0
         self._anchor_monotonic = 0.0
 
@@ -178,6 +179,14 @@ class OverviewPage(Page):
         from "background". A subject without a readable profile — one that has
         already ended, or one the service cannot describe — simply stays out
         of the table and lands in the last group of the chart.
+
+        Each profile read this way also gives the name of its subject, keyed
+        by unit and returned with the rest. The history names a subject after
+        the identity it had when the daemon first saw it, which for a service
+        the daemon starts on demand is the executor that replaced itself with
+        the program a moment later; the profile names the program that is
+        running now. The chart takes the profile's name, the same one the
+        table and the heading use.
         """
         backend = self.ctx.backend
         state = backend.system_state()
@@ -189,6 +198,7 @@ class OverviewPage(Page):
             except BackendError:
                 profile = None
         attention: dict[str, str] = {}
+        names_by_unit: dict[str, str] = {}
         for subject in history.subjects:
             if not subject.live:
                 continue
@@ -200,14 +210,24 @@ class OverviewPage(Page):
             except BackendError:
                 continue
             attention[subject.unit] = subject_profile.attention.state
-        return state, history, profile, attention
+            names_by_unit[subject.unit] = self.ctx.display_name(subject_profile)
+        return state, history, profile, attention, names_by_unit
 
     def render(self, data) -> None:
-        state, history, profile, attention = data
+        """Show what `fetch` returned, keeping the names of earlier subjects.
+
+        The names a fetch reports replace the ones known for those units, and
+        a unit this fetch did not mention keeps the name it last had: a
+        subject that has ended is still called by the name it carried while
+        it ran, rather than falling back to the identity the history froze
+        when it first appeared.
+        """
+        state, history, profile, attention, names_by_unit = data
         self._system = state
         self._history = history
         self._profile = profile
         self._attention = attention
+        self._names.update(names_by_unit)
         self._anchor_ms = history.now_ms
         self._anchor_monotonic = time.monotonic()
         if state.subjects == 0:
@@ -308,6 +328,15 @@ class OverviewPage(Page):
         self.legend_background.set_color(background)
 
     def _refresh_timeline(self) -> None:
+        """Rebuild the chart, naming rows after the programs running now.
+
+        A row takes the name the backend gives its unit first (the mock
+        backend knows the programs of the design by name), then the name of
+        the profile the last fetch read for that unit, and only then the name
+        the history carries, which is the identity the subject first appeared
+        with. This keeps every row called what the table and the heading call
+        the same program, including rows of subjects that have already ended.
+        """
         if self._history is None or self.ctx is None:
             return
         now_ms = self.now_ms()
@@ -320,7 +349,12 @@ class OverviewPage(Page):
             attention=self._attention,
         )
         rows = tuple(
-            replace(row, name=self.ctx.unit_name(row.unit) or row.name)
+            replace(
+                row,
+                name=self.ctx.unit_name(row.unit)
+                or self._names.get(row.unit)
+                or row.name,
+            )
             for row in chart.rows
         )
         self.timeline_widget.set_timeline(replace(chart, rows=rows), now_ms)
