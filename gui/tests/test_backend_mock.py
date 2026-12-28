@@ -5,6 +5,8 @@
 import time
 import unittest
 
+from gi.repository import GLib
+
 from kleinia_workloads import backend, model
 
 CLOCK = 1_766_931_600.0
@@ -116,7 +118,9 @@ class StartTest(unittest.TestCase):
         self.assertEqual(len(rejected), 1)
         self.assertEqual(rejected[0].pack, "my-tools")
         self.assertTrue(
-            rejected[0].path.startswith("~/.local/share/kleinia/wident/rules.d/")
+            rejected[0].path.startswith(
+                GLib.get_user_data_dir() + "/kleinia/wident/rules.d/"
+            )
         )
         self.assertEqual(rejected[0].reason, "line 12: invalid regular expression")
         instance.reload()

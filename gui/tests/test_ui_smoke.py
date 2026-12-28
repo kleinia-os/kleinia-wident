@@ -35,7 +35,9 @@ from gi.repository import Adw, Gio, GLib, Gtk
 
 from kleinia_workloads import i18n
 from kleinia_workloads.app import WorkloadsApp
-from kleinia_workloads.backend import MockBackend
+from kleinia_workloads.backend import BackendError, MockBackend
+from kleinia_workloads.pages.detail import DetailPage
+from kleinia_workloads.pages.rules import RulesPage
 from kleinia_workloads.window import MainWindow
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -160,6 +162,18 @@ def suggested_buttons(root):
     ]
 
 
+def labels_in(widget):
+    """The text of every label below ``widget``, in tree order."""
+    return [
+        item.get_label() for item in walk(widget) if isinstance(item, Gtk.Label)
+    ]
+
+
+def adw_rows(box):
+    """The `Adw.ActionRow` children of a `Gtk.ListBox`."""
+    return [row for row in walk(box) if isinstance(row, Adw.ActionRow)]
+
+
 def png_size(path):
     """The width and height of a PNG file, read from its header."""
     with open(path, "rb") as handle:
@@ -179,36 +193,54 @@ def set_language(language):
     i18n.set_language(language if language != "C" else None)
 
 
+_APPLICATION = None
+
+
+def application():
+    """The one application object every window of the tests is built with."""
+    global _APPLICATION
+    if _APPLICATION is not None:
+        return _APPLICATION
+    Gtk.init()
+    result = subprocess.run(
+        ["bash", os.path.join(GUI, "locale", "po.sh"), "compile"],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise AssertionError("po.sh compile failed:\n%s" % result.stderr)
+    os.environ["KLEINIA_WORKLOADS_LOCALEDIR"] = LOCALE_DIR
+    Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
+    _APPLICATION = WorkloadsApp()
+    _APPLICATION.register(None)
+    return _APPLICATION
+
+
 @unittest.skipUnless(have_display(), "the UI tests need a display (run under xvfb-run)")
 class WindowTest(unittest.TestCase):
     """The window of every mock scenario, in both languages."""
 
     @classmethod
     def setUpClass(cls):
-        Gtk.init()
-        result = subprocess.run(
-            ["bash", os.path.join(GUI, "locale", "po.sh"), "compile"],
-            cwd=ROOT,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        if result.returncode != 0:
-            raise AssertionError("po.sh compile failed:\n%s" % result.stderr)
-        os.environ["KLEINIA_WORKLOADS_LOCALEDIR"] = LOCALE_DIR
-        Adw.StyleManager.get_default().set_color_scheme(
-            Adw.ColorScheme.FORCE_LIGHT
-        )
-        cls.app = WorkloadsApp()
-        cls.app.register(None)
+        cls.app = application()
 
     def make_window(
-        self, scenario, language="C", open_page="overview", delay_s=0.0, present=True
+        self,
+        scenario,
+        language="C",
+        open_page="overview",
+        delay_s=0.0,
+        present=True,
+        width=1000,
     ):
         set_language(language)
         backend = MockBackend(scenario, clock=lambda: CLOCK, delay_s=delay_s)
         window = MainWindow(self.app, backend, language=language, open_page=open_page)
         self.addCleanup(self.close_window, window)
+        if width != 1000:
+            window.set_default_size(width, 700)
         if present:
             window.present()
         return window
@@ -268,22 +300,20 @@ class WindowTest(unittest.TestCase):
                     window.pages[0].get_ancestor(Adw.NavigationPage),
                 )
 
-    def test_pages_switch_and_placeholders_are_empty(self):
+    def test_pages_switch_and_show_their_data(self):
         window = self.make_window("call")
         for index in (1, 2, 3):
             window.show_page(index)
             page = window.pages[index]
-            run_loop_until(lambda page=page: page.view.state == page.view.EMPTY)
+            run_loop_until(lambda page=page: page.view.state == page.view.CONTENT)
             self.assertEqual(window.sidebar.get_selected(), index)
             self.assertEqual(
-                page.view.state, page.view.EMPTY, "page %s is empty" % page.name
+                page.view.state, page.view.CONTENT, "page %s shows data" % page.name
             )
-            self.assertTrue(page.view.empty_page is not None)
             window.show_page(0)
             run_loop_until(
                 lambda: self.overview(window).view.state == self.overview(window).view.CONTENT
             )
-        self.assertEqual(self.overview(window).view.state, page.view.CONTENT)
 
     def test_call_scenario_fills_the_overview(self):
         window = self.make_window("call")
@@ -365,7 +395,8 @@ class WindowTest(unittest.TestCase):
         pump(0.1)
         detail = window.navigation.get_visible_page()
         self.assertIsInstance(detail, Adw.NavigationPage)
-        self.assertEqual(detail.get_title(), "app-org.jitsi.JitsiMeet.scope")
+        run_loop_until(lambda: detail.get_title() == "Jitsi Meet")
+        self.assertEqual(detail.get_title(), "Jitsi Meet")
         window.navigation.pop()
         pump(0.1)
         self.assertIs(window.navigation.get_visible_page(), page.get_ancestor(Adw.NavigationPage))
@@ -380,6 +411,274 @@ class WindowTest(unittest.TestCase):
                     pump(0.1)
                     self.assertLessEqual(len(suggested_buttons(window)), 1)
                     self.assertLessEqual(len(suggested_buttons(page)), 1)
+
+
+@unittest.skipUnless(have_display(), "the UI tests need a display (run under xvfb-run)")
+class PagesTest(unittest.TestCase):
+    """The loads, detail, scenes and rules pages against the mock backend."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = application()
+
+    make_window = WindowTest.make_window
+    close_window = WindowTest.close_window
+
+    def loads(self, window):
+        return window.page("loads")
+
+    def open_page(self, scenario, name, language="C", width=1000):
+        window = self.make_window(scenario, language, open_page=name, width=width)
+        page = window.page(name)
+        run_loop_until(lambda page=page: page.view.state == page.view.CONTENT)
+        return window, page
+
+    # -- the loads page ----------------------------------------------------
+
+    def test_loads_table_lists_the_programs_by_attention(self):
+        window, page = self.open_page("call", "loads")
+        self.assertEqual(page.view.state, page.view.CONTENT)
+        self.assertEqual(page.headline.get_label(), "6 programs are running")
+        self.assertEqual(page.model.get_n_items(), 6)
+        self.assertEqual(
+            page.model.sections,
+            (("In use", 1), ("Window visible", 2), ("Background", 3)),
+        )
+        self.assertEqual(
+            [page.model.get_item(i).name for i in range(3)],
+            ["Jitsi Meet", "cargo build", "Files"],
+        )
+        self.assertEqual(
+            [column.get_title() for column in page.table.get_columns()],
+            ["Program", "Scene", "CPU", "Disk", "Memory", ""],
+        )
+
+    def test_a_row_opens_the_detail_page(self):
+        window, page = self.open_page("call", "loads")
+        page.table.emit("activate", 0)
+        pump(0.1)
+        detail = window.navigation.get_visible_page()
+        self.assertIsInstance(detail, DetailPage)
+        self.assertEqual(detail.unit, "app-org.jitsi.JitsiMeet.scope")
+        run_loop_until(lambda: detail.get_title() == "Jitsi Meet")
+        self.assertEqual(detail.get_title(), "Jitsi Meet")
+
+    def test_the_search_filters_the_table(self):
+        window, page = self.open_page("call", "loads")
+        page.search_entry.set_text("cargo")
+        page.search_entry.emit("search-changed")
+        self.assertEqual(page.model.get_n_items(), 1)
+        self.assertEqual(page.model.sections, (("Window visible", 1),))
+        page.search_entry.set_text("")
+        page.search_entry.emit("search-changed")
+        self.assertEqual(page.model.get_n_items(), 6)
+
+    def test_the_memory_column_is_hidden_on_a_narrow_page(self):
+        window, page = self.open_page("call", "loads", width=640)
+        window.split.set_show_content(True)
+        pump(0.3)
+        page.tick()
+        run_loop_until(lambda: page.table.get_width() > 0)
+        self.assertLess(page.table.get_width(), 620)
+        self.assertFalse(page.memory_column.get_visible())
+        window.destroy()
+        pump(0.05)
+        window, page = self.open_page("call", "loads")
+        run_loop_until(lambda: page.table.get_width() > 0)
+        self.assertGreaterEqual(page.table.get_width(), 620)
+        self.assertTrue(page.memory_column.get_visible())
+
+    def test_the_table_speaks_chinese(self):
+        window, page = self.open_page("call", "loads", language="zh_CN")
+        self.assertEqual(
+            [column.get_title() for column in page.table.get_columns()],
+            ["程序", "场景", "CPU", "磁盘", "内存", ""],
+        )
+        self.assertEqual(
+            page.model.sections,
+            (("正在使用", 1), ("窗口可见", 2), ("后台", 3)),
+        )
+        self.assertEqual(page.headline.get_label(), "6 个程序正在运行")
+
+    # -- the detail page ---------------------------------------------------
+
+    def test_the_detail_page_shows_evidence_devices_and_identity(self):
+        window = self.make_window("call")
+        window.open_detail("app-org.jitsi.JitsiMeet.scope")
+        detail = window.navigation.get_visible_page()
+        self.assertIsInstance(detail, DetailPage)
+        run_loop_until(lambda: detail.view.state == detail.view.CONTENT)
+        self.assertEqual(detail.view.state, detail.view.CONTENT)
+        self.assertEqual(detail.headline.get_label(), "Video call")
+        self.assertEqual(
+            detail.subtitle.get_label(),
+            "You are using it, and this has held for 13 min",
+        )
+        self.assertEqual(detail.need_strip.cpu.value_label.get_label(), "Interactive")
+        rows = adw_rows(detail.evidence_list)
+        self.assertGreaterEqual(len(rows), 1)
+        self.assertEqual(rows[0].get_title(), "A call app that is capturing audio")
+        self.assertIn(
+            "Decided Scene, CPU, Disk · io.kleinia.core/video-call",
+            rows[0].get_subtitle(),
+        )
+        self.assertTrue(
+            any(
+                isinstance(widget, Gtk.LevelBar) for widget in walk(rows[0])
+            )
+        )
+        devices = [row.get_title() for row in adw_rows(detail.devices_list)]
+        self.assertEqual(devices, ["Microphone", "Sound playback", "Graphics"])
+        values = [text for text in labels_in(detail.devices_list) if text]
+        self.assertEqual(
+            values,
+            [
+                "Microphone",
+                "In use",
+                "Sound playback",
+                "In use",
+                "Graphics",
+                "In use",
+            ],
+        )
+        identity = labels_in(detail.identity_list)
+        self.assertEqual(
+            identity,
+            [
+                "System unit",
+                "app-org.jitsi.JitsiMeet.scope",
+                "App ID",
+                "org.jitsi.JitsiMeet",
+                "Program",
+                "jitsi-meet",
+            ],
+        )
+
+    def test_the_detail_page_of_a_vanished_program_shows_an_error(self):
+        window = self.make_window("call")
+        window.open_detail("app-gone.scope")
+        detail = window.navigation.get_visible_page()
+        run_loop_until(lambda: detail.view.state == detail.view.ERROR)
+        self.assertEqual(detail.view.state, detail.view.ERROR)
+        self.assertEqual(
+            detail.view.error_page.get_title(), "This program is no longer running"
+        )
+
+    # -- the scenes page ---------------------------------------------------
+
+    def test_the_scenes_page_shows_the_cards_of_the_call_scene(self):
+        window, page = self.open_page("call", "scenes")
+        self.assertEqual(page.headline.get_label(), "Recognizes 9 scenes")
+        self.assertEqual(len(page.cards), 9)
+        ongoing = [card.code for card in page.cards if card.ongoing]
+        self.assertEqual(len(ongoing), 4)
+        self.assertEqual(ongoing, [card.code for card in page.cards[:4]])
+        self.assertEqual(
+            sorted(ongoing), ["audio-playback", "backup-transfer", "build", "video-call"]
+        )
+        self.assertEqual(
+            page.subtitle.get_label(),
+            "4 are happening right now. Programs it can't recognize are judged "
+            "by their runtime behavior.",
+        )
+
+    # -- the rules page ----------------------------------------------------
+
+    def try_it(self, page, mode, text):
+        page.toggle_group.set_active_name(mode)
+        page.entry.set_text(text)
+        page.entry.emit("changed")
+        pump(0.45)
+        return labels_in(page.result)
+
+    def test_the_try_it_card_resolves_a_program(self):
+        window, page = self.open_page("call", "rules")
+        self.assertIsInstance(page, RulesPage)
+        self.assertEqual(
+            labels_in(page.result), ["Type to see the result"]
+        )
+        for command in ("cargo", "ninja"):
+            with self.subTest(command=command):
+                labels = self.try_it(page, "comm", command)
+                self.assertEqual(labels[0], "Compilation")
+                self.assertEqual(labels[1], "Judged by the “Developer tools” rule pack")
+        self.assertEqual(page._mode(), "comm")
+        self.assertEqual(
+            self.try_it(page, "steam_appid", "730")[0], "Games"
+        )
+        self.assertEqual(
+            self.try_it(page, "steam_appid", "365670"),
+            [
+                "No particular workload",
+                "No matching rule; it will be judged by its runtime behavior",
+            ],
+        )
+        self.assertEqual(
+            self.try_it(page, "desktop_id", "org.gnome.Nautilus"),
+            [
+                "No particular workload",
+                "No matching rule; it will be judged by its runtime behavior",
+            ],
+        )
+
+    def test_rule_error_lists_the_refused_pack_and_badges_the_page(self):
+        window, page = self.open_page("rule-error", "rules")
+        run_loop_until(lambda: window.badge_text("rules") == "1")
+        self.assertEqual(window.badge_text("rules"), "1")
+        rows = adw_rows(page.my_rules_list)
+        self.assertEqual(rows[0].get_title(), "my-tools.json was not loaded")
+        self.assertEqual(rows[0].get_subtitle(), "line 12: invalid regular expression")
+        self.assertEqual(
+            rows[-1].get_title(), "Open Rules Folder"
+        )
+
+    def test_reload_asks_for_administrator_rights_and_reports_the_result(self):
+        window, page = self.open_page("call", "rules")
+        toasts = []
+        window.show_toast = toasts.append
+        page.reload_button.emit("clicked")
+        pump(0.1)
+        dialog = page.reload_dialog
+        self.assertIsNotNone(dialog)
+        self.assertEqual(dialog.get_heading(), "Reload the system rules?")
+        self.assertEqual(dialog.get_default_response(), "cancel")
+        self.assertEqual(dialog.get_close_response(), "cancel")
+        self.assertEqual(
+            dialog.get_response_appearance("reload"), Adw.ResponseAppearance.SUGGESTED
+        )
+        dialog.emit("response", "reload")
+        run_loop_until(lambda: toasts and toasts[-1] == "Loaded 5 rule packs", 5.0)
+        self.assertEqual(toasts[-1], "Loaded 5 rule packs")
+
+    def test_reload_denied_says_rights_are_required(self):
+        window, page = self.open_page("call", "rules")
+        toasts = []
+        window.show_toast = toasts.append
+
+        def denied():
+            raise BackendError("denied", "authorization required")
+
+        window.backend.reload = denied
+        page.reload_button.emit("clicked")
+        pump(0.1)
+        page.reload_dialog.emit("response", "reload")
+        run_loop_until(lambda: toasts, 5.0)
+        self.assertEqual(toasts[-1], "Administrator rights are required")
+
+    def test_reload_cancelled_says_so(self):
+        window, page = self.open_page("call", "rules")
+        toasts = []
+        window.show_toast = toasts.append
+
+        def cancelled():
+            raise BackendError("cancelled", "authorization was not completed")
+
+        window.backend.reload = cancelled
+        page.reload_button.emit("clicked")
+        pump(0.1)
+        page.reload_dialog.emit("response", "reload")
+        run_loop_until(lambda: toasts, 5.0)
+        self.assertEqual(toasts[-1], "Reload was cancelled")
 
 
 @unittest.skipUnless(have_display(), "the UI tests need a display (run under xvfb-run)")
