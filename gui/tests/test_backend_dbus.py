@@ -121,7 +121,7 @@ HISTORY = {
     "subjects": [],
 }
 
-STATE = {"reload": "deny", "history": "allow"}
+STATE = {"reload": "deny", "history": "allow", "unit": "activating"}
 
 CLASSIFY_XML = """
 <node>
@@ -148,9 +148,18 @@ SYSTEMD_XML = """
       <arg type="s" direction="in"/>
       <arg type="o" direction="out"/>
     </method>
+    <method name="GetUnit">
+      <arg type="s" direction="in"/>
+      <arg type="o" direction="out"/>
+    </method>
+  </interface>
+  <interface name="org.freedesktop.systemd1.Unit">
+    <property name="ActiveState" type="s" access="read"/>
   </interface>
 </node>
 """
+
+UNIT_PATH = "/org/freedesktop/systemd1/unit/kleinia_2dwidentd_2eservice"
 
 connection = Gio.DBusConnection.new_for_address_sync(
     ADDRESS,
@@ -215,14 +224,34 @@ def on_systemd(conn, sender, path, interface, method, params, invocation):
         with open(LOG, "a", encoding="utf-8") as handle:
             handle.write("started %s %s\\n" % (unit, mode))
         reply(invocation, "(o)", ("/org/freedesktop/systemd1/job/1",))
+    elif method == "GetUnit":
+        unit = params.unpack()[0]
+        if STATE["unit"] == "missing":
+            refuse(invocation, "org.freedesktop.systemd1.NoSuchUnit",
+                   "Unit %s not found." % unit)
+        else:
+            reply(invocation, "(o)", (UNIT_PATH,))
     else:
         refuse(invocation, "org.freedesktop.DBus.Error.UnknownMethod", "no such method")
 
 
+def on_unit_property(conn, sender, path, interface, name):
+    if name == "ActiveState":
+        return GLib.Variant("s", STATE["unit"])
+    return None
+
+
+def on_unit_method(conn, sender, path, interface, method, params, invocation):
+    refuse(invocation, "org.freedesktop.DBus.Error.UnknownMethod", "no such method")
+
+
 classify = Gio.DBusNodeInfo.new_for_xml(CLASSIFY_XML).interfaces[0]
-systemd = Gio.DBusNodeInfo.new_for_xml(SYSTEMD_XML).interfaces[0]
+systemd_node = Gio.DBusNodeInfo.new_for_xml(SYSTEMD_XML)
+systemd = systemd_node.interfaces[0]
+unit = systemd_node.interfaces[1]
 connection.register_object(PATH, classify, on_classify, None, None)
 connection.register_object("/org/freedesktop/systemd1", systemd, on_systemd, None, None)
+connection.register_object(UNIT_PATH, unit, on_unit_method, on_unit_property, None)
 
 
 def own_name():
@@ -274,6 +303,8 @@ def handle(command):
         STATE["history"] = "deny"
     elif command == "history-allow":
         STATE["history"] = "allow"
+    elif command.startswith("unit-"):
+        STATE["unit"] = command[len("unit-"):]
     return False
 
 
@@ -467,6 +498,7 @@ class DBusBackendTest(unittest.TestCase):
         self.command("own-name")
         self.command("reload-deny")
         self.command("history-allow")
+        self.command("unit-activating")
         if not pump(lambda: _name_has_owner("io.kleinia.Wident")):
             self.fail("the fake service is not on the bus")
         self.states = []
@@ -577,6 +609,7 @@ class DBusBackendTest(unittest.TestCase):
         self.assertEqual(content, "started kleinia-widentd.service replace\n")
 
     def test_name_disappearance_reconnects(self):
+        self.command("unit-activating")
         self.command("release-name")
         self.assertTrue(
             pump(lambda: self.states and self.states[-1][0] == "reconnecting")
@@ -584,6 +617,77 @@ class DBusBackendTest(unittest.TestCase):
         self.assertIn("service", self.states[-1][1])
         self.command("own-name")
         self.assertTrue(pump(lambda: self.states[-1][0] == "connected"))
+
+    def test_a_stopped_service_is_disconnected(self):
+        self.command("unit-inactive")
+        self.command("release-name")
+        self.assertTrue(
+            pump(lambda: self.states and self.states[-1][0] == "disconnected", 8.0)
+        )
+        self.assertEqual(
+            self.states[-1],
+            ("disconnected", "the workload identification service is not running"),
+        )
+        self.assertEqual(self.instance._recheck_id, 0)
+
+    def test_a_failed_service_is_disconnected(self):
+        self.command("unit-failed")
+        self.command("release-name")
+        self.assertTrue(
+            pump(lambda: self.states and self.states[-1][0] == "disconnected", 8.0)
+        )
+        self.assertEqual(self.instance._recheck_id, 0)
+
+    def test_a_restarting_service_is_rechecked(self):
+        self.command("unit-activating")
+        self.command("release-name")
+        self.assertTrue(
+            pump(lambda: self.states and self.states[-1][0] == "reconnecting")
+        )
+        self.assertTrue(pump(lambda: self.instance._recheck_id != 0))
+        self.command("unit-inactive")
+        self.assertTrue(pump(lambda: self.states[-1][0] == "disconnected", 8.0))
+        self.assertEqual(
+            self.states[-1][1], "the workload identification service is not running"
+        )
+
+    def test_a_unit_that_systemd_does_not_know_is_disconnected(self):
+        self.command("unit-missing")
+        self.command("release-name")
+        self.assertTrue(
+            pump(lambda: self.states and self.states[-1][0] == "disconnected", 8.0)
+        )
+        self.assertEqual(
+            self.states[-1],
+            ("disconnected", "the workload identification service is not running"),
+        )
+
+    def test_a_unit_that_is_active_stays_reconnecting(self):
+        self.command("unit-active")
+        self.command("release-name")
+        self.assertTrue(
+            pump(lambda: self.states and self.states[-1][0] == "reconnecting")
+        )
+        self.assertTrue(pump(lambda: self.instance._recheck_id != 0))
+        first = self.instance._recheck_id
+        # The timer asks systemd again; an active unit keeps the state and the
+        # next timer running.
+        self.assertTrue(
+            pump(lambda: self.instance._recheck_id not in (0, first), 8.0)
+        )
+        self.assertNotIn("disconnected", [state for state, _ in self.states])
+        self.assertEqual(self.states[-1][0], "reconnecting")
+
+    def test_the_recheck_stops_when_the_name_comes_back(self):
+        self.command("unit-activating")
+        self.command("release-name")
+        self.assertTrue(pump(lambda: self.instance._recheck_id != 0))
+        self.command("own-name")
+        self.assertTrue(pump(lambda: self.states[-1][0] == "connected"))
+        self.assertEqual(self.instance._recheck_id, 0)
+        seen = len(self.states)
+        pump(lambda: False, 0.5)
+        self.assertEqual([state for state, _ in self.states[seen:]], [])
 
     def test_calls_fail_when_the_name_is_gone(self):
         self.command("release-name")

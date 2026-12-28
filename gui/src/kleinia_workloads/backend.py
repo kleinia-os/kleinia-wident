@@ -8,6 +8,19 @@
   the service, with ``state`` in ``connecting``, ``connected``,
   ``reconnecting`` and ``disconnected``; ``detail`` is an English sentence
   for a log or a tooltip, empty when there is nothing to add.
+  ``reconnecting`` promises that the link comes back by itself;
+  ``disconnected`` says that nothing is listening and that the window has
+  to offer to start the service. Both are reported as soon as the bus name
+  of the service goes away, so `DBusBackend` asks systemd which of the two
+  it is: the ``ActiveState`` of ``kleinia-widentd.service``. A unit that is
+  ``inactive`` or ``failed``, or that systemd does not know
+  (``org.freedesktop.systemd1.NoSuchUnit``), is ``disconnected``; a unit
+  that is ``activating``, ``reloading``, ``deactivating`` or ``active``,
+  that is, one that is on its way back or still running under another
+  name, stays ``reconnecting`` and is asked again every five seconds until
+  the name returns or the unit stops. While systemd cannot answer at all
+  the state stays ``reconnecting``: a failure to ask must never read as a
+  stopped service.
 * ``changed(kind, unit)`` reports that something the window shows is stale:
   ``profile`` with the affected unit, ``subject-removed`` with the unit that
   went away, ``system`` with ``None``.
@@ -51,9 +64,22 @@ SERVICE_UNIT = "kleinia-widentd.service"
 SYSTEMD_NAME = "org.freedesktop.systemd1"
 SYSTEMD_PATH = "/org/freedesktop/systemd1"
 SYSTEMD_INTERFACE = "org.freedesktop.systemd1.Manager"
+UNIT_INTERFACE = "org.freedesktop.systemd1.Unit"
+PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties"
 
 _CALL_TIMEOUT_MS = 3_000
 _RELOAD_TIMEOUT_MS = 120_000
+
+# How long to wait before asking systemd again about a unit that is not
+# running but is on its way back (``activating``, ``reloading``, ...).
+_UNIT_RECHECK_S = 5
+
+# The states of a unit that will not come back on its own: the service is
+# stopped or its last start failed, and only the user can start it again.
+_UNIT_STOPPED_STATES = frozenset({"inactive", "failed"})
+
+_NOT_RUNNING_DETAIL = "the workload identification service is not running"
+
 
 CONNECTION_STATES = ("connecting", "connected", "reconnecting", "disconnected")
 CHANGE_KINDS = ("profile", "subject-removed", "system")
@@ -211,7 +237,10 @@ class DBusBackend(Backend):
         self._systemd: Gio.DBusProxy | None = None
         self._watch_id = 0
         self._state = "disconnected"
+        self._detail = ""
         self._ever_connected = False
+        self._recheck_id = 0
+        self._unit_query_in_flight = False
 
     def start(self) -> None:
         if self._connection is not None:
@@ -243,6 +272,8 @@ class DBusBackend(Backend):
         )
 
     def stop(self) -> None:
+        self._cancel_recheck()
+        self._unit_query_in_flight = False
         if self._watch_id:
             Gio.bus_unwatch_name(self._watch_id)
             self._watch_id = 0
@@ -252,6 +283,7 @@ class DBusBackend(Backend):
         self._systemd = None
         self._connection = None
         self._state = "disconnected"
+        self._detail = ""
         self._ever_connected = False
 
     def _open_connection(self) -> Gio.DBusConnection:
@@ -268,21 +300,172 @@ class DBusBackend(Backend):
 
     def _emit_connection(self, state: str, detail: str) -> None:
         self._state = state
+        self._detail = detail
         self.emit("connection-changed", state, detail)
 
     def _on_name_appeared(self, connection: Gio.DBusConnection, name: str, owner: str) -> None:
+        self._cancel_recheck()
+        self._unit_query_in_flight = False
         self._ever_connected = True
         self._emit_connection("connected", "")
 
     def _on_name_vanished(self, connection: Gio.DBusConnection, name: str) -> None:
-        if self._ever_connected:
-            self._emit_connection(
-                "reconnecting", "the workload identification service went away"
-            )
+        self._cancel_recheck()
+        if not self._ever_connected:
+            self._emit_connection("disconnected", _NOT_RUNNING_DETAIL)
+            return
+        # The link may be coming back on its own (a restart) or may be gone
+        # for good (the user stopped the service). systemd knows which; until
+        # it says ``inactive`` or ``failed`` the state stays ``reconnecting``.
+        self._emit_connection(
+            "reconnecting", "the workload identification service went away"
+        )
+        self._query_unit_state()
+
+    # --- what systemd says about the unit ----------------------------------
+
+    def _cancel_recheck(self) -> None:
+        """Drop the timer that asks systemd again whether the unit is back."""
+        if self._recheck_id:
+            GLib.source_remove(self._recheck_id)
+            self._recheck_id = 0
+
+    def _schedule_recheck(self) -> None:
+        """Ask systemd again in a few seconds, unless a timer already runs."""
+        if self._recheck_id or self._connection is None:
+            return
+        self._recheck_id = GLib.timeout_add_seconds(
+            _UNIT_RECHECK_S, self._on_recheck
+        )
+
+    def _on_recheck(self) -> bool:
+        self._recheck_id = 0
+        if self._state != "reconnecting":
+            return GLib.SOURCE_REMOVE
+        self._query_unit_state()
+        return GLib.SOURCE_REMOVE
+
+    def _query_unit_state(self) -> None:
+        """Ask systemd for the ``ActiveState`` of the service unit.
+
+        Every call here is asynchronous: the bus watch that calls this runs
+        on the main loop, and a synchronous call to the bus from there would
+        wait for a reply that the same loop has to deliver.
+        """
+        if self._unit_query_in_flight:
+            return
+        self._unit_query_in_flight = True
+        if self._systemd is not None:
+            self._ask_for_unit(self._systemd)
+            return
+        if self._connection is None:
+            self._unit_state_unknown("the backend is not connected")
+            return
+        Gio.DBusProxy.new(
+            self._connection,
+            Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES,
+            None,
+            SYSTEMD_NAME,
+            SYSTEMD_PATH,
+            SYSTEMD_INTERFACE,
+            None,
+            self._on_manager_created,
+        )
+
+    def _on_manager_created(
+        self, source: Any, result: Any, user_data: Any = None
+    ) -> None:
+        try:
+            manager = Gio.DBusProxy.new_finish(result)
+        except GLib.Error as error:
+            self._unit_state_unknown(error.message)
+            return
+        if self._connection is None:
+            self._unit_state_unknown("the backend is not connected")
+            return
+        if self._systemd is None:
+            self._systemd = manager
+        self._ask_for_unit(self._systemd)
+
+    def _ask_for_unit(self, manager: Gio.DBusProxy) -> None:
+        manager.call(
+            "GetUnit",
+            GLib.Variant("(s)", (SERVICE_UNIT,)),
+            Gio.DBusCallFlags.NONE,
+            _CALL_TIMEOUT_MS,
+            None,
+            self._on_unit_path,
+        )
+
+    def _on_unit_path(
+        self, manager: Gio.DBusProxy, result: Any, user_data: Any = None
+    ) -> None:
+        try:
+            unit_path = manager.call_finish(result).unpack()[0]
+        except GLib.Error as error:
+            if _remote_error_name(error) == "org.freedesktop.systemd1.NoSuchUnit":
+                self._unit_state_stopped()
+            else:
+                self._unit_state_unknown(error.message)
+            return
+        if self._connection is None:
+            self._unit_state_unknown("the backend is not connected")
+            return
+        self._connection.call(
+            SYSTEMD_NAME,
+            unit_path,
+            PROPERTIES_INTERFACE,
+            "Get",
+            GLib.Variant("(ss)", (UNIT_INTERFACE, "ActiveState")),
+            GLib.VariantType.new("(v)"),
+            Gio.DBusCallFlags.NONE,
+            _CALL_TIMEOUT_MS,
+            None,
+            self._on_active_state,
+        )
+
+    def _on_active_state(
+        self, connection: Gio.DBusConnection, result: Any, user_data: Any = None
+    ) -> None:
+        try:
+            reply = connection.call_finish(result)
+        except GLib.Error as error:
+            self._unit_state_unknown(error.message)
+            return
+        # PyGObject unwraps the variant of a ``(v)`` reply, so this is the
+        # string itself rather than a `GLib.Variant` holding it.
+        state = reply.unpack()[0]
+        if state in _UNIT_STOPPED_STATES:
+            self._unit_state_stopped()
         else:
-            self._emit_connection(
-                "disconnected", "the workload identification service is not running"
-            )
+            self._unit_state_running()
+
+    def _unit_state_stopped(self) -> None:
+        """The unit is not running and only the user can start it."""
+        self._unit_query_in_flight = False
+        if self._state != "reconnecting":
+            return
+        self._cancel_recheck()
+        self._emit_connection("disconnected", _NOT_RUNNING_DETAIL)
+
+    def _unit_state_running(self) -> None:
+        """The unit is up or on its way back; keep waiting for its name."""
+        self._unit_query_in_flight = False
+        if self._state != "reconnecting":
+            return
+        self._schedule_recheck()
+
+    def _unit_state_unknown(self, reason: str) -> None:
+        """systemd could not be asked; that is not a stopped service."""
+        self._unit_query_in_flight = False
+        if self._state != "reconnecting" or self._connection is None:
+            return
+        detail = (
+            f"systemd could not report the state of {SERVICE_UNIT}: {reason}"
+        )
+        if self._detail != detail:
+            self._emit_connection("reconnecting", detail)
+        self._schedule_recheck()
 
     def _on_signal(
         self,
