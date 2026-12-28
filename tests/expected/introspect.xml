@@ -58,7 +58,9 @@
       <arg type="s" direction="out"/>
     </method>
     <!--
-     Reads the rule packs and the desktop entries again. Needs root.
+     Reads the rule packs and the desktop entries again. Root needs no
+     permission; every other caller is authorized through polkit's
+     `io.kleinia.wident.reload` action, which may prompt.
      -->
     <method name="Reload">
     </method>

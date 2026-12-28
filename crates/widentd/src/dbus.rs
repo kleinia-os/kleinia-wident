@@ -9,14 +9,14 @@
 //!   user through the bus policy. `GetHistory` answers what the subjects
 //!   and the system-wide scenario were during the last hour, which the
 //!   daemon keeps in memory.
-//! * `Reload` reads the rule packs again. Only root may call it: the bus
-//!   policy does not list it for others, and the daemon checks the caller
-//!   itself as well. A reload that refuses any pack keeps the rule packs in
-//!   force and answers with the error, so a broken pack never replaces a
-//!   working set. The daemon reads the packs by itself as well, when the
-//!   sessions change and when a user's rules directory changes; `Reload`
-//!   covers what those notifications cannot see, such as a pack installed
-//!   into a system directory.
+//! * `Reload` reads the rule packs again. Root may call it; every other
+//!   caller is authorized through polkit's `io.kleinia.wident.reload`
+//!   action, which may ask the user for a password. A reload that refuses
+//!   any pack keeps the rule packs in force and answers with the error, so a
+//!   broken pack never replaces a working set. The daemon reads the packs by
+//!   itself as well, when the sessions change and when a user's rules
+//!   directory changes; `Reload` covers what those notifications cannot see,
+//!   such as a pack installed into a system directory.
 //! * `ProfileChanged`, `SubjectRemoved` and `SystemChanged` are emitted only
 //!   when a published value changes.
 //!
@@ -54,6 +54,17 @@ const RECONNECT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The cause key of everything that is PID 1's manager.
 const SYSTEM_MANAGER: &str = "system-manager";
+
+/// The polkit action that permits reloading the rule packs.
+const RELOAD_ACTION: &str = "io.kleinia.wident.reload";
+/// What a caller is told when polkit did not authorize a reload.
+const AUTHORIZATION_REQUIRED: &str = "authorization required for io.kleinia.wident.reload";
+/// The polkit authority on the bus.
+const POLKIT_SERVICE: &str = "org.freedesktop.PolicyKit1";
+/// Where the polkit authority is.
+const POLKIT_PATH: &str = "/org/freedesktop/PolicyKit1/Authority";
+/// The polkit authority's interface.
+const POLKIT_INTERFACE: &str = "org.freedesktop.PolicyKit1.Authority";
 
 /// The daemon's presence on a bus.
 pub struct Bus {
@@ -344,7 +355,9 @@ impl Classify {
         encode(&self.core.history.history(u64::from(window_ms)))
     }
 
-    /// Reads the rule packs and the desktop entries again. Needs root.
+    /// Reads the rule packs and the desktop entries again. Root needs no
+    /// permission; every other caller is authorized through polkit's
+    /// `io.kleinia.wident.reload` action, which may prompt.
     async fn reload(
         &self,
         #[zbus(header)] header: zbus::message::Header<'_>,
@@ -355,13 +368,14 @@ impl Classify {
             Ok(driver) => driver,
             Err(error) => return Err(zbus::fdo::Error::Failed(format!("the bus driver cannot be asked who the caller is: {error}"))),
         };
-        match driver.get_connection_unix_user(sender.as_ref().into()).await {
-            Ok(0) => {}
-            Ok(_) => return Err(zbus::fdo::Error::AccessDenied("reloading the rule packs needs root".to_owned())),
+        let uid = match driver.get_connection_unix_user(sender.as_ref().into()).await {
+            Ok(uid) => uid,
             Err(error) => {
                 return Err(zbus::fdo::Error::AccessDenied(format!("the caller cannot be identified: {error}")))
             }
-        }
+        };
+        let consent = if uid == 0 { Ok(true) } else { ask_polkit(connection, sender.as_str()).await };
+        permit(uid, consent)?;
         let jobs = self
             .jobs
             .as_ref()
@@ -398,6 +412,62 @@ impl Classify {
 /// Encodes something the daemon publishes.
 fn encode<T: serde::Serialize>(value: &T) -> zbus::fdo::Result<String> {
     serde_json::to_string(value).map_err(|error| zbus::fdo::Error::Failed(format!("cannot be encoded: {error}")))
+}
+
+/// Whether a caller may reload the rule packs, given who it is and what
+/// polkit answered. Root needs no permission. A caller polkit did not
+/// authorize — because it refused or because the user dismissed the prompt
+/// — is denied; a polkit that cannot be asked at all is a failure, and the
+/// reason is part of the answer, since the caller cannot help it.
+fn permit(uid: u32, consent: Result<bool, String>) -> zbus::fdo::Result<()> {
+    if uid == 0 {
+        return Ok(());
+    }
+    match consent {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(zbus::fdo::Error::AccessDenied(AUTHORIZATION_REQUIRED.to_owned())),
+        Err(reason) => Err(zbus::fdo::Error::Failed(format!("polkit cannot be asked: {reason}"))),
+    }
+}
+
+/// Asks polkit whether `sender` may reload. `Ok` carries polkit's verdict;
+/// `Err` is why there is none.
+async fn ask_polkit(connection: &zbus::Connection, sender: &str) -> Result<bool, String> {
+    let body = authorization_request(sender);
+    let reply = connection
+        .call_method(
+            Some(POLKIT_SERVICE),
+            POLKIT_PATH,
+            Some(POLKIT_INTERFACE),
+            "CheckAuthorization",
+            &body,
+        )
+        .await
+        .map_err(|error| format!("the polkit authority cannot be reached: {error}"))?;
+    let (authorized, _challenge, _details): (bool, bool, HashMap<String, String>) = reply
+        .body()
+        .deserialize()
+        .map_err(|error| format!("the answer of the polkit authority cannot be read: {error}"))?;
+    Ok(authorized)
+}
+
+/// The arguments of `CheckAuthorization`, as polkit spells them: the
+/// subject is the caller's bus name, the details are empty, the flag allows
+/// an interactive prompt, and there is no cancellation id.
+fn authorization_request(
+    sender: &str,
+) -> (
+    HashMap<&str, zbus::zvariant::Value<'_>>,
+    &'static str,
+    HashMap<&str, &str>,
+    u32,
+    &'static str,
+) {
+    let mut bus_name: HashMap<&str, zbus::zvariant::Value<'_>> = HashMap::new();
+    bus_name.insert("name", Value::Str(sender.into()));
+    let mut subject: HashMap<&str, zbus::zvariant::Value<'_>> = HashMap::new();
+    subject.insert("system-bus-name", Value::Dict(bus_name.into()));
+    (subject, RELOAD_ACTION, HashMap::new(), 1, "")
 }
 
 /// The figures as the `a{sv}` of `GetStats`.
@@ -500,6 +570,10 @@ fn put(stats: &mut HashMap<String, OwnedValue>, key: &str, value: Value<'_>) {
 mod tests {
     use super::*;
     use crate::runtime::{Core, RuleReports};
+    use zbus::zvariant::{
+        serialized::Context,
+        to_bytes_for_signature, LE,
+    };
     use crate::stats::Stats;
     use wident_model::{Event, Manager};
     use wident_providers::{clock::MonotonicClock, procfs::InspectReads, ReadMeter};
@@ -520,6 +594,63 @@ mod tests {
             desktop: Arc::new(Mutex::new(None)),
             jobs: None,
         }
+    }
+
+    #[test]
+    fn root_needs_no_permission_to_reload() {
+        assert!(permit(0, Ok(false)).is_ok(), "root is let through without asking");
+        assert!(permit(0, Err("polkit is not there".to_owned())).is_ok(), "and without polkit");
+    }
+
+    #[test]
+    fn a_caller_polkit_authorized_may_reload() {
+        assert!(permit(1000, Ok(true)).is_ok());
+    }
+
+    #[test]
+    fn a_caller_polkit_did_not_authorize_is_denied_naming_the_action() {
+        match permit(1000, Ok(false)) {
+            Err(zbus::fdo::Error::AccessDenied(detail)) => assert_eq!(detail, AUTHORIZATION_REQUIRED),
+            other => panic!("a refusal is an access denial, not {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_polkit_that_cannot_be_asked_is_a_failure_carrying_its_reason() {
+        match permit(1000, Err("the authority is not on the bus".to_owned())) {
+            Err(zbus::fdo::Error::Failed(detail)) => {
+                assert!(detail.contains("the authority is not on the bus"), "{detail}");
+            }
+            other => panic!("an unreachable polkit is a failure, not {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_authorization_request_encodes_as_the_signature_polkit_declares() {
+        let body = authorization_request(":1.42");
+        let data = to_bytes_for_signature(
+            Context::new_dbus(LE, 0),
+            "(a{sv}sa{ss}us)",
+            &body,
+        )
+        .expect("the request has the shape CheckAuthorization declares");
+        let (subject, action, details, flags, cancellation): (
+            HashMap<String, Value<'_>>,
+            String,
+            HashMap<String, String>,
+            u32,
+            String,
+        ) = data
+            .deserialize_for_signature("(a{sv}sa{ss}us)")
+            .expect("the request reads back as it was written")
+            .0;
+        assert_eq!(action, RELOAD_ACTION);
+        assert_eq!(flags, 1, "the user may be asked");
+        assert!(details.is_empty());
+        assert!(cancellation.is_empty());
+        assert_eq!(subject.len(), 1, "{subject:?}");
+        let bus_name = &subject["system-bus-name"];
+        assert!(format!("{bus_name}").contains(":1.42"), "{bus_name}");
     }
 
     #[test]
