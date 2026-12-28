@@ -221,8 +221,14 @@ def on_classify(conn, sender, path, interface, method, params, invocation):
 def on_systemd(conn, sender, path, interface, method, params, invocation):
     if method == "StartUnit":
         unit, mode = params.unpack()
+        flags = invocation.get_message().get_flags()
+        interactive = bool(
+            flags & Gio.DBusMessageFlags.ALLOW_INTERACTIVE_AUTHORIZATION
+        )
         with open(LOG, "a", encoding="utf-8") as handle:
-            handle.write("started %s %s\\n" % (unit, mode))
+            handle.write(
+                "started %s %s interactive=%s\\n" % (unit, mode, interactive)
+            )
         reply(invocation, "(o)", ("/org/freedesktop/systemd1/job/1",))
     elif method == "GetUnit":
         unit = params.unpack()[0]
@@ -606,7 +612,12 @@ class DBusBackendTest(unittest.TestCase):
                 if content:
                     break
             time.sleep(0.02)
-        self.assertEqual(content, "started kleinia-widentd.service replace\n")
+        # The flag is what makes systemd pass the start to polkit when the
+        # caller is not root; without it the call always fails with
+        # InteractiveAuthorizationRequired.
+        self.assertEqual(
+            content, "started kleinia-widentd.service replace interactive=True\n"
+        )
 
     def test_name_disappearance_reconnects(self):
         self.command("unit-activating")

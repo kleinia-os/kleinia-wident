@@ -69,6 +69,12 @@ PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties"
 
 _CALL_TIMEOUT_MS = 3_000
 _RELOAD_TIMEOUT_MS = 120_000
+# Starting a unit for a non-root user goes through polkit, which asks the user
+# for their password in a dialog of its own. That dialog is only shown when the
+# caller marks the call with ALLOW_INTERACTIVE_AUTHORIZATION, and the reply can
+# take as long as the user takes to type, so this call must not use the 3 s
+# timeout of the read-only methods.
+_INTERACTIVE_TIMEOUT_MS = 120_000
 
 # How long to wait before asking systemd again about a unit that is not
 # running but is on its way back (``activating``, ``reloading``, ...).
@@ -489,15 +495,14 @@ class DBusBackend(Backend):
         method: str,
         parameters: GLib.Variant | None,
         timeout_ms: int,
+        flags: Gio.DBusCallFlags = Gio.DBusCallFlags.NONE,
     ) -> GLib.Variant:
         if proxy is None or self._connection is None:
             raise BackendError(
                 "unavailable", "the backend is not connected; call start() first"
             )
         try:
-            return proxy.call_sync(
-                method, parameters, Gio.DBusCallFlags.NONE, timeout_ms, None
-            )
+            return proxy.call_sync(method, parameters, flags, timeout_ms, None)
         except GLib.Error as error:
             raise _map_error(error) from error
 
@@ -551,12 +556,22 @@ class DBusBackend(Backend):
         self._call_classify("Reload", None, _RELOAD_TIMEOUT_MS)
 
     def start_service(self) -> None:
+        """Ask systemd to start the service, letting polkit prompt if needed.
+
+        Starting a system unit is a privileged action: systemd checks polkit,
+        and for a non-root user polkit answers InteractiveAuthorizationRequired
+        unless the caller sets ALLOW_INTERACTIVE_AUTHORIZATION on the message.
+        With that flag systemd opens polkit's authentication dialog, so the call
+        stays blocked until the user has typed their password, which is why it
+        waits up to _INTERACTIVE_TIMEOUT_MS instead of the read timeout.
+        """
         manager = self._manager()
         self._call(
             manager,
             "StartUnit",
             GLib.Variant("(ss)", (SERVICE_UNIT, "replace")),
-            _CALL_TIMEOUT_MS,
+            _INTERACTIVE_TIMEOUT_MS,
+            Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION,
         )
 
 
