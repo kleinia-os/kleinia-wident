@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: io.kleinia.Workloads 0.1.0\n"
 "Report-Msgid-Bugs-To: https://kleinia.io/wident/issues\n"
-"POT-Creation-Date: 2026-12-28 23:28+0800\n"
+"POT-Creation-Date: 2026-12-28 23:41+0800\n"
 "PO-Revision-Date: 2026-12-28 21:57+0800\n"
 "Last-Translator: The Kleinia Authors\n"
 "Language-Team: Chinese (simplified)\n"
@@ -134,7 +134,7 @@ msgstr "你正在备份文件"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "You are running batch jobs"
-msgstr "你正在运行批量任务"
+msgstr "你正在批量计算"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "You are using a virtual machine"
@@ -157,8 +157,24 @@ msgid "System and agents"
 msgstr "系统与智能体"
 
 #: gui/src/kleinia_workloads/catalogue.py
+msgid "Compiling, local inference, backup and transfer"
+msgstr "编译、本地推理、备份与传输"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Steam, GameMode and desktop games"
+msgstr "Steam、GameMode 和桌面游戏"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "UMU, Heroic and Lutris"
+msgstr "UMU、Heroic、Lutris"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Virtual machines, system agents and app agents"
+msgstr "虚拟机、系统智能体、应用智能体"
+
+#: gui/src/kleinia_workloads/catalogue.py
 msgid "Interactive"
-msgstr "交互优先"
+msgstr "响应优先"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "Throughput"
@@ -212,7 +228,7 @@ msgstr "快速增长"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "A call app that is capturing audio"
-msgstr "通话应用正在采集音频"
+msgstr "通话应用，并且正在采集声音"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "A music app that is playing"
@@ -220,7 +236,7 @@ msgstr "音乐应用正在播放"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "A player is decoding video or producing sound"
-msgstr "播放器正在解码视频或出声"
+msgstr "正在解码视频，或播放器正在出声"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "A game is running in the foreground"
@@ -240,23 +256,23 @@ msgstr "rsync 等传输工具正在运行"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "Running in the background on one core"
-msgstr "在后台占用一个核心"
+msgstr "在后台运行，只用一个核心"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "Barely using the CPU"
-msgstr "几乎不占用 CPU"
+msgstr "几乎不使用 CPU"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "Memory use is growing fast"
-msgstr "内存占用快速增长"
+msgstr "内存占用正在快速增长"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "Reading sequentially in bulk"
-msgstr "正在大批顺序读取"
+msgstr "大量连续读取"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "Light reading and writing"
-msgstr "读写都很轻"
+msgstr "有少量读写"
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "The window is in front"
@@ -265,6 +281,12 @@ msgstr "窗口在最前面"
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "The window is visible"
 msgstr "窗口可见"
+
+#: gui/src/kleinia_workloads/catalogue.py
+#, python-brace-format
+msgid "{n} scene and the fallback rules"
+msgid_plural "{n} scenes and the fallback rules"
+msgstr[0] "{n} 个场景和兜底规则"
 
 #: gui/src/kleinia_workloads/catalogue.py
 #: gui/src/kleinia_workloads/pages/detail.py
@@ -350,7 +372,7 @@ msgstr "在后台运行"
 
 #: gui/src/kleinia_workloads/pages/detail.py
 msgid "Can't tell whether you are using it"
-msgstr "无法判断你是否正在使用它"
+msgstr "不知道你是否正在使用它"
 
 #: gui/src/kleinia_workloads/pages/detail.py
 #: gui/src/kleinia_workloads/pages/loads.py
@@ -382,7 +404,7 @@ msgstr "繁忙"
 #: gui/src/kleinia_workloads/pages/detail.py
 #: gui/src/kleinia_workloads/pages/loads.py
 msgid "In use"
-msgstr "正在使用"
+msgstr "使用中"
 
 #: gui/src/kleinia_workloads/pages/detail.py
 msgid "Not in use"
@@ -408,7 +430,7 @@ msgstr "判断依据"
 
 #: gui/src/kleinia_workloads/pages/detail.py
 msgid "Confidence comes from the rules; it is not a statistical probability"
-msgstr "置信度来自规则，不是统计概率"
+msgstr "可信度由规则给出，不是统计概率"
 
 #: gui/src/kleinia_workloads/pages/detail.py
 msgid "Devices in use"
@@ -424,7 +446,7 @@ msgstr "这个程序已经不再运行"
 
 #: gui/src/kleinia_workloads/pages/detail.py
 msgid "It stopped while this page was being opened."
-msgstr "打开这个页面时它已经停止"
+msgstr "打开这个页面时它已经停止。"
 
 #: gui/src/kleinia_workloads/pages/detail.py
 #: gui/src/kleinia_workloads/pages/__init__.py
@@ -440,12 +462,12 @@ msgstr "无法启动服务"
 #: gui/src/kleinia_workloads/pages/overview.py
 #: gui/src/kleinia_workloads/pages/rules.py
 msgid "No particular workload"
-msgstr "没有特定负载"
+msgstr "没有特定场景"
 
 #: gui/src/kleinia_workloads/pages/detail.py
 #, python-brace-format
 msgid "{phrase}, and this has {held}"
-msgstr "{phrase}，这个判断{held}"
+msgstr "{phrase}，这个判断{held}。"
 
 #: gui/src/kleinia_workloads/pages/detail.py
 #, python-brace-format
@@ -528,7 +550,7 @@ msgstr "窗口可见"
 
 #: gui/src/kleinia_workloads/pages/loads.py
 msgid "Attention unknown"
-msgstr "注意力未知"
+msgstr "不知道是否正在使用"
 
 #: gui/src/kleinia_workloads/pages/loads.py
 msgid "Each one: what it is doing and what it needs."
@@ -548,7 +570,7 @@ msgstr "还没有程序在运行"
 #: gui/src/kleinia_workloads/pages/overview.py
 #: gui/src/kleinia_workloads/widgets.py
 msgid "Programs appear here once they start."
-msgstr "程序启动后会出现在这里"
+msgstr "程序启动后会出现在这里。"
 
 #: gui/src/kleinia_workloads/pages/loads.py
 #, python-brace-format
@@ -558,7 +580,7 @@ msgstr[0] "{n} 个程序正在运行"
 
 #: gui/src/kleinia_workloads/pages/overview.py
 msgid "The scheduler manager's Shell extension is not enabled"
-msgstr "调度管理器的 Shell 扩展未启用"
+msgstr "调度管理器的 Shell 扩展没有启用"
 
 #: gui/src/kleinia_workloads/pages/overview.py
 msgid "Open Extensions"
@@ -571,7 +593,7 @@ msgstr "过去一小时"
 #: gui/src/kleinia_workloads/pages/overview.py
 #: gui/src/kleinia_workloads/widgets.py
 msgid "In front"
-msgstr "在前台"
+msgstr "在最前面"
 
 #: gui/src/kleinia_workloads/pages/overview.py
 msgid "In the background"
@@ -579,15 +601,15 @@ msgstr "在后台"
 
 #: gui/src/kleinia_workloads/pages/overview.py
 msgid "Workload identification only tells what the system is doing; it never switches scheduling policies."
-msgstr "负载识别只说明系统正在做什么，从不切换调度策略"
+msgstr "负载识别只判断系统在做什么，不会自动切换调度策略。"
 
 #: gui/src/kleinia_workloads/pages/overview.py
 msgid "Can't tell which app you are using"
-msgstr "无法判断你正在使用哪个应用"
+msgstr "不知道你正在用哪个应用"
 
 #: gui/src/kleinia_workloads/pages/overview.py
 msgid "Each app is still identified on its own, but the one in use may be treated as a background program."
-msgstr "每个应用仍会单独识别，但正在使用的那个可能被当作后台程序"
+msgstr "每个应用仍能单独识别，但正在使用的应用可能会被当成后台程序。"
 
 #: gui/src/kleinia_workloads/pages/overview.py
 #, python-brace-format
@@ -615,11 +637,11 @@ msgstr "无法打开扩展应用"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 msgid "What will it be recognized as?"
-msgstr "它会被识别成什么？"
+msgstr "它会被认成什么？"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 msgid "Type a program to see how the current rules judge it."
-msgstr "输入一个程序，看看当前规则会怎么判断"
+msgstr "输入一个程序，看看现有规则怎样判断。"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 msgid "Program name"
@@ -627,7 +649,7 @@ msgstr "程序名"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 msgid "Steam ID"
-msgstr "Steam ID"
+msgstr "Steam 编号"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 msgid "My rules"
@@ -635,7 +657,7 @@ msgstr "我的规则"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 msgid "Only applies to programs you run yourself; reloaded automatically after changes"
-msgstr "只对你亲自运行的程序生效，改动后自动重新加载"
+msgstr "只对你自己运行的程序生效，修改后自动加载"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 msgid "System rules"
@@ -647,7 +669,7 @@ msgstr "重新加载"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 msgid "Type to see the result"
-msgstr "输入后查看结果"
+msgstr "输入后显示判断结果"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 #, python-brace-format
@@ -669,7 +691,7 @@ msgstr "打开文件"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 msgid "No rules of your own yet"
-msgstr "还没有你自己的规则"
+msgstr "还没有自己的规则"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 msgid "Open Rules Folder"
@@ -696,7 +718,7 @@ msgstr "重新加载系统规则？"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 msgid "Administrator rights are required. Identification keeps running while they load."
-msgstr "需要管理员权限。加载期间识别会继续运行"
+msgstr "需要管理员权限。加载期间识别不会中断。"
 
 #: gui/src/kleinia_workloads/pages/rules.py
 #: gui/src/kleinia_workloads/widgets.py
@@ -723,19 +745,19 @@ msgstr "没有声明任何场景"
 
 #: gui/src/kleinia_workloads/pages/scenes.py
 msgid "A rule pack declares the scenes this window can recognize."
-msgstr "规则包声明这个窗口能识别的场景"
+msgstr "规则包声明这个窗口能识别的场景。"
 
 #: gui/src/kleinia_workloads/pages/scenes.py
 #, python-brace-format
 msgid "Recognizes {n} scene"
 msgid_plural "Recognizes {n} scenes"
-msgstr[0] "能认出 {n} 个场景"
+msgstr[0] "能认出 {n} 种场景"
 
 #: gui/src/kleinia_workloads/pages/scenes.py
 #, python-brace-format
 msgid "{n} is happening right now. Programs it can't recognize are judged by their runtime behavior."
 msgid_plural "{n} are happening right now. Programs it can't recognize are judged by their runtime behavior."
-msgstr[0] "现在有 {n} 个场景正在发生。认不出的程序会按运行时的行为判断"
+msgstr[0] "现在有 {n} 种正在发生。认不出的程序会按运行时的行为处理。"
 
 #: gui/src/kleinia_workloads/timeline.py
 msgid "Past hour: nothing was recognized"
@@ -764,11 +786,11 @@ msgstr "重试"
 
 #: gui/src/kleinia_workloads/widgets.py
 msgid "Workload identification is not running"
-msgstr "负载识别未运行"
+msgstr "负载识别没有运行"
 
 #: gui/src/kleinia_workloads/widgets.py
 msgid "Once it starts, this window shows what the system is doing. Your apps are not affected."
-msgstr "启动后，这个窗口会显示系统正在做什么。你的应用不受影响"
+msgstr "启动后，这里会显示系统正在做什么。应用不受影响。"
 
 #: gui/src/kleinia_workloads/widgets.py
 msgid "Start Service"
@@ -787,7 +809,7 @@ msgstr "主菜单"
 # carries the msgid.
 #: gui/src/kleinia_workloads/window.py
 msgid "Copy Command Line"
-msgstr "复制命令行"
+msgstr "复制等效命令"
 
 #: gui/src/kleinia_workloads/window.py
 msgid "About Kleinia Workloads"
@@ -803,7 +825,7 @@ msgstr "The Kleinia Authors"
 
 #: gui/src/kleinia_workloads/window.py
 msgid "Shows what the system is doing and what each program needs."
-msgstr "显示系统正在做什么，以及每个程序需要什么。"
+msgstr "判断每个应用正在做什么，以及它需要什么。"
 
 #: gui/locale/io.kleinia.wident.policy.in
 msgid "Reload the workload identification rules"
@@ -812,4 +834,3 @@ msgstr "重新加载负载识别规则"
 #: gui/locale/io.kleinia.wident.policy.in
 msgid "Authentication is required to reload the workload identification rules."
 msgstr "重新加载负载识别规则需要身份验证。"
-
