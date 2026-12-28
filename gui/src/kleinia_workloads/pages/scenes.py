@@ -3,9 +3,11 @@
 """The scenes page: every declared scene and the programs that are in one.
 
 The page shows the scenes the rule packs declare as a grid of cards, three to
-a row. A card carries the symbolic icon of the scene, its name, the sentence
-that says what it means and, when something is in it right now, the programs
-that are: one colour dot and one name per program.
+a row while the page is wide enough and two in a narrow window: a card needs
+220 of width, so the grid takes as many columns as fit. A card carries the
+symbolic icon of the scene, its name, the sentence that says what it means
+and, when something is in it right now, the programs that are: one colour dot
+and one name per program.
 
 The cards of the scenes that are happening right now come first, and their
 background is a nine percent veil of the series colour of the scene. That
@@ -28,7 +30,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Gdk, Gtk, Pango
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 from .. import catalogue
 from ..backend import BackendError
@@ -39,6 +41,7 @@ from . import Page
 __all__ = ["ScenesPage"]
 
 COLUMNS = 3
+CARD_MIN_WIDTH = 220
 FALLBACK_ICON = "applications-other-symbolic"
 TINT_CLASSES = (1, 2, 3)
 
@@ -174,6 +177,10 @@ class ScenesPage(Page):
         self.grid.set_row_spacing(0)
         self.grid.set_valign(Gtk.Align.START)
         self.body.append(self.grid)
+        self._codes: list[str] = []
+        self._ongoing: dict[str, list[str]] = {}
+        self._columns = COLUMNS
+        self.grid.add_tick_callback(self._on_grid_tick)
 
     # -- data --------------------------------------------------------------
 
@@ -193,6 +200,27 @@ class ScenesPage(Page):
                     self.ctx.display_name(profile)
                 )
         return declared, ongoing
+
+    def _on_grid_tick(self, grid: Gtk.Grid, clock) -> bool:
+        """Settle the number of columns once the grid has been laid out."""
+        self._layout_cards()
+        return GLib.SOURCE_REMOVE if grid.get_width() > 0 else GLib.SOURCE_CONTINUE
+
+    def tick(self) -> None:
+        """Follow the width of the page, which a resize may change."""
+        super().tick()
+        self._layout_cards()
+
+    def _layout_cards(self) -> None:
+        """Use as many columns of at least `CARD_MIN_WIDTH` as the page holds."""
+        width = self.grid.get_width()
+        if width <= 0 or not self._codes:
+            return
+        columns = max(1, min(COLUMNS, width // CARD_MIN_WIDTH))
+        if columns == self._columns:
+            return
+        self._columns = columns
+        self._fill_grid()
 
     def render(self, data) -> None:
         declared, ongoing = data
@@ -218,8 +246,11 @@ class ScenesPage(Page):
                 len(ongoing),
             ).format(n=self.ctx.formatter.count(len(ongoing)))
         )
+        self._codes = codes
+        self._ongoing = ongoing
         self._install_tints()
-        self._fill_grid(codes, ongoing)
+        self._fill_grid()
+        self._layout_cards()
         self.view.set_state(self.view.CONTENT)
 
     def _ordered(self, declared, ongoing) -> list[str]:
@@ -242,7 +273,7 @@ class ScenesPage(Page):
             )
         self._tints.load_from_string(_tint_stylesheet())
 
-    def _fill_grid(self, codes: list[str], ongoing) -> None:
+    def _fill_grid(self) -> None:
         child = self.grid.get_first_child()
         while child is not None:
             following = child.get_next_sibling()
@@ -250,8 +281,8 @@ class ScenesPage(Page):
             child = following
         self.cards = []
         palette = series_palette()
-        for index, code in enumerate(codes):
-            row_index, column = divmod(index, COLUMNS)
+        for index, code in enumerate(self._codes):
+            row_index, column = divmod(index, self._columns)
             cell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             if row_index:
                 cell.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
@@ -264,7 +295,7 @@ class ScenesPage(Page):
                 catalogue.scene_description(code),
                 catalogue.scene_icon(code),
             )
-            names = ongoing.get(code, [])
+            names = self._ongoing.get(code, [])
             series = catalogue.series_index(code)
             card.set_programs(names, palette[series])
             if names:

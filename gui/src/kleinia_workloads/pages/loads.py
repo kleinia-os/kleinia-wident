@@ -20,8 +20,12 @@ desktop idiom for a file manager and not for a table that opens a page. Ctrl+F
 puts the search bar of the page above the table and filters on the program
 name, the unit and the scene name.
 
-The memory column is the first thing a narrow page gives up: below 620 the
-table hides it, so the program, scene, CPU and disk columns keep their room.
+The memory column is the first thing a narrow page gives up: at a window of
+720 and below the table hides it, so the program, scene, CPU and disk columns
+keep their room. The columns take the widths of the design, in the proportion
+1.35 : 1.25 : 1 : 1 : 1 and 1.3 : 1.2 : 1 : 1 without the memory column, which
+leaves the widest share to the program names and keeps a name such as
+"cargo build" whole in a half-width window.
 """
 
 from __future__ import annotations
@@ -31,7 +35,7 @@ import gi
 gi.require_version("Adw", "1")
 gi.require_version("Gtk", "4.0")
 
-from gi.repository import Gio, GObject, Gtk, Pango
+from gi.repository import Gio, GLib, GObject, Gtk, Pango
 
 from .. import catalogue
 from ..backend import BackendError
@@ -51,9 +55,13 @@ ATTENTION_SECTIONS = (
     (None, "Attention unknown"),
 )
 
-NARROW_WIDTH = 620
-CHEVRON_WIDTH = 24
-ROW_PADDING = 18
+NARROW_WIDTH = 720
+CHEVRON_WIDTH = 16
+CHEVRON_END = 14
+FIRST_CELL_START = 18
+COLUMN_GAP = 12
+WIDE_RATIOS = (1.35, 1.25, 1.0, 1.0, 1.0)
+NARROW_RATIOS = (1.3, 1.2, 1.0, 1.0)
 
 
 def _section_titles() -> dict[str | None, str]:
@@ -213,10 +221,12 @@ class _SceneCell(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL)
         self.set_spacing(6)
         self.set_valign(Gtk.Align.CENTER)
-        self.set_margin_top(ROW_PADDING)
-        self.set_margin_bottom(ROW_PADDING)
+        self.set_margin_top(6)
+        self.set_margin_bottom(4)
         self.dot = ColorDot()
         self.label = Gtk.Label(xalign=0)
+        self.label.set_margin_top(12)
+        self.label.set_margin_bottom(12)
         self.label.set_ellipsize(Pango.EllipsizeMode.END)
         self.append(self.dot)
         self.append(self.label)
@@ -279,12 +289,13 @@ class LoadsPage(Page):
 
         self.table = Gtk.ColumnView(model=self.selection)
         self.table.add_css_class("data-table")
-        self.table.set_show_row_separators(True)
+        self.table.set_show_row_separators(False)
         self.table.set_show_column_separators(False)
         self.table.set_single_click_activate(True)
         self.table.connect("activate", self._on_row_activated)
         self._build_columns()
         self.table.connect("notify::width", self._on_width_changed)
+        self.table.connect("map", self._on_table_mapped)
 
         table_frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         table_frame.add_css_class("card")
@@ -303,11 +314,11 @@ class LoadsPage(Page):
         return column, factory
 
     def _build_columns(self) -> None:
-        self.program_column, program_factory = self._column(_("Program"), expand=True)
-        program_factory.connect("setup", self._setup_text)
+        self.program_column, program_factory = self._column(_("Program"))
+        program_factory.connect("setup", self._setup_text_first)
         program_factory.connect("bind", self._bind_text)
 
-        self.scene_column, scene_factory = self._column(_("Scene"), width=170)
+        self.scene_column, scene_factory = self._column(_("Scene"))
         scene_factory.connect(
             "setup",
             lambda factory, item: item.set_child(_SceneCell()),
@@ -316,9 +327,9 @@ class LoadsPage(Page):
             "bind", lambda factory, item: item.get_child().set_scene(item.get_item().scenario)
         )
 
-        self.cpu_column, cpu_factory = self._column(_("CPU"), width=110)
-        self.disk_column, disk_factory = self._column(_("Disk"), width=140)
-        self.memory_column, memory_factory = self._column(_("Memory"), width=100)
+        self.cpu_column, cpu_factory = self._column(_("CPU"))
+        self.disk_column, disk_factory = self._column(_("Disk"))
+        self.memory_column, memory_factory = self._column(_("Memory"))
         for column, attribute in (
             (cpu_factory, "cpu"),
             (disk_factory, "disk"),
@@ -337,19 +348,33 @@ class LoadsPage(Page):
         self.table.set_header_factory(header)
 
     def _setup_text(self, factory: Gtk.SignalListItemFactory, item) -> None:
+        # The label carries twelve of the row's vertical padding and the box
+        # around it the rest, which is how a row comes out 58 high.
         label = Gtk.Label(xalign=0)
         label.set_ellipsize(Pango.EllipsizeMode.END)
         label.set_valign(Gtk.Align.CENTER)
-        label.set_margin_top(ROW_PADDING)
-        label.set_margin_bottom(ROW_PADDING)
-        item.set_child(label)
+        label.set_margin_top(12)
+        label.set_margin_bottom(12)
+        holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        holder.set_margin_top(6)
+        holder.set_margin_bottom(4)
+        holder.append(label)
+        item.set_child(holder)
+
+    def _setup_text_first(self, factory: Gtk.SignalListItemFactory, item) -> None:
+        # The style already insets the cell by six; the twelve of the label
+        # make the eighteen of the design's leading edge.
+        self._setup_text(factory, item)
+        item.get_child().set_margin_start(FIRST_CELL_START - 6)
 
     def _bind_text(self, factory: Gtk.SignalListItemFactory, item) -> None:
-        item.get_child().set_label(item.get_item().name)
+        item.get_child().get_first_child().set_label(item.get_item().name)
 
     def _bind_attribute(self, attribute: str):
         def bind(factory: Gtk.SignalListItemFactory, item) -> None:
-            item.get_child().set_label(getattr(item.get_item(), attribute))
+            item.get_child().get_first_child().set_label(
+                getattr(item.get_item(), attribute)
+            )
 
         return bind
 
@@ -357,20 +382,52 @@ class LoadsPage(Page):
         image = Gtk.Image(icon_name="go-next-symbolic")
         image.add_css_class("dim-label")
         image.set_halign(Gtk.Align.END)
+        image.set_margin_end(CHEVRON_END)
         item.set_child(image)
 
     def _setup_section_header(self, factory: Gtk.SignalListItemFactory, item) -> None:
         label = Gtk.Label(xalign=0)
         label.add_css_class("caption")
         label.add_css_class("dimmed")
-        label.set_margin_start(12)
+        label.set_margin_start(18)
         label.set_margin_top(12)
-        label.set_margin_bottom(6)
-        item.set_child(label)
+        label.set_margin_bottom(2)
+        # The title of a group sits sixteen above the first row of the group:
+        # the twelve of the label and four more from the box that holds it.
+        holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        holder.set_margin_top(4)
+        holder.append(label)
+        item.set_child(holder)
+
+    def _on_table_mapped(self, table: Gtk.ColumnView) -> None:
+        self._inset_headers()
+
+    def _inset_headers(self) -> None:
+        """Line the column headers up with the cells they label.
+
+        The data-table style insets a header title and a row cell by the same
+        six pixels; the first cell of a row then carries the start inset of
+        its column, and the title takes the same one so the two edges agree.
+        The chevron column has no title text and keeps the style's own inset.
+        """
+        header = self.table.get_first_child()
+        if header is None:
+            return
+        last = len(self.table.get_columns()) - 1
+        index = 0
+        title = header.get_first_child()
+        while title is not None:
+            box = title.get_first_child()
+            if isinstance(box, Gtk.Box) and index != last:
+                box.set_margin_start(FIRST_CELL_START - 6 if index == 0 else 0)
+                box.set_margin_end(0)
+            index += 1
+            title = title.get_next_sibling()
 
     def _bind_section_header(self, factory: Gtk.SignalListItemFactory, item) -> None:
         row = item.get_item()
-        item.get_child().set_label(row.section if row is not None else "")
+        label = item.get_child().get_first_child()
+        label.set_label(row.section if row is not None else "")
 
     def _install_shortcuts(self) -> None:
         controller = Gtk.ShortcutController()
@@ -413,6 +470,9 @@ class LoadsPage(Page):
         )
         self.model.set_rows([self._row(profile) for profile in profiles])
         self._update_memory_column()
+        # The table takes its width one layout pass after the first rows
+        # arrive; the widths of the columns are settled again once it has.
+        GLib.idle_add(self._fit_columns)
         self.view.set_state(self.view.CONTENT)
 
     def _row(self, profile) -> LoadsRow:
@@ -452,10 +512,43 @@ class LoadsPage(Page):
         self._update_memory_column()
 
     def _update_memory_column(self) -> None:
+        root = self.get_root()
+        if root is None:
+            return
+        width = root.get_width()
+        if width <= 0:
+            return
+        self.memory_column.set_visible(width > NARROW_WIDTH)
+        self._fit_columns()
+
+    def _fit_columns(self) -> None:
+        """Give the columns the widths of the design on the current page.
+
+        The design divides the room a row has, after the 18 of the leading
+        edge, the 14 of the trailing one and the 16 of the chevron, in the
+        ratios of its rule for this table — 1.35 : 1.25 : 1 : 1 : 1 with the
+        memory column, 1.3 : 1.2 : 1 : 1 without it — and puts a gap of 12
+        between two columns, which is why every column is a gap wider than
+        its share.
+        """
         width = self.table.get_width()
         if width <= 0:
             return
-        self.memory_column.set_visible(width >= NARROW_WIDTH)
+        columns = [self.program_column, self.scene_column, self.cpu_column, self.disk_column]
+        ratios = list(NARROW_RATIOS)
+        if self.memory_column.get_visible():
+            columns.append(self.memory_column)
+            ratios = list(WIDE_RATIOS)
+        room = width - COLUMN_GAP * len(columns) - CHEVRON_WIDTH - CHEVRON_END
+        room -= FIRST_CELL_START - 6
+        unit = room / sum(ratios)
+        for column, ratio in zip(columns, ratios):
+            # The style insets every cell by six, so the first column carries
+            # the leading inset less that six: the text of the columns then
+            # starts where the rule of the design puts it.
+            inset = FIRST_CELL_START - 6 if column is self.program_column else 0
+            column.set_fixed_width(max(1, round(unit * ratio)) + COLUMN_GAP + inset)
+        self.chevron_column.set_fixed_width(CHEVRON_WIDTH + CHEVRON_END)
 
     def _on_width_changed(self, table: Gtk.ColumnView, pspec) -> None:
         self._update_memory_column()
