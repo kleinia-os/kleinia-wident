@@ -339,12 +339,29 @@ class LoadsTable(Gtk.ColumnView):
         # its columns, which it reports as a warning in every pass in which
         # the window has just become narrower and the columns are one fitting
         # behind.
+        #
+        # Before the page has fitted the columns, the fixed widths are still
+        # unset — only the chevron column has a width of its own — so there
+        # is no fitted width to measure the rows at. The width the parent
+        # offers at that moment can be narrower than what the columns and
+        # their headers need by content alone, and GTK reports each such
+        # measurement as "Trying to measure ... for width of N, but it needs
+        # at least M". The content minimum is the horizontal minimum of
+        # `Gtk.ColumnView` itself, asked of the base class because this
+        # override answers `MINIMUM_TABLE_WIDTH` for every width. The rows
+        # are then measured no narrower than that minimum, and no narrower
+        # than the fitted widths once the page has set them.
         fitted = sum(
             column.get_fixed_width()
             for column in self.get_columns()
             if column.get_visible() and column.get_fixed_width() > 0
         )
-        return Gtk.ColumnView.do_measure(self, orientation, max(for_size, fitted))
+        content = Gtk.ColumnView.do_measure(
+            self, Gtk.Orientation.HORIZONTAL, -1
+        )[0]
+        return Gtk.ColumnView.do_measure(
+            self, orientation, max(for_size, fitted, content)
+        )
 
 
 class _SceneCell(Gtk.Box):

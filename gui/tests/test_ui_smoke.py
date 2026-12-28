@@ -827,6 +827,145 @@ class PagesTest(unittest.TestCase):
 
 
 @unittest.skipUnless(have_display(), "the UI tests need a display (run under xvfb-run)")
+class LoadsMeasureTest(unittest.TestCase):
+    """The table measured before the page has fitted its columns.
+
+    Until the page is allocated, no data column has a fixed width of its own,
+    so the table has no fitted width to measure its rows at. The width it is
+    given then may be narrower than what the columns and their headers need
+    by content alone, which GTK reports as "Trying to measure ... for width
+    of N, but it needs at least M". The table therefore takes the horizontal
+    minimum of the column view itself as a floor for that measurement.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        Gtk.init()
+
+    def make_table(self):
+        """A loads page with headers and rows but no fitted column width."""
+        page = loads_page.LoadsPage()
+        page.build()
+        page.model.set_rows(
+            [
+                loads_page.LoadsRow(
+                    "app-org.jitsi.JitsiMeet.scope",
+                    "Jitsi Meet",
+                    "video-call",
+                    "Interactive",
+                    "Low latency",
+                    "Steady",
+                    "focused",
+                ),
+                loads_page.LoadsRow(
+                    "app-org.gnome.Console-2.scope",
+                    "cargo build",
+                    "build",
+                    "Throughput",
+                    "Mixed",
+                    "Growing",
+                    "visible",
+                ),
+                loads_page.LoadsRow(
+                    "app-org.gnome.Nautilus.scope",
+                    "Files",
+                    None,
+                    "Idle",
+                    "Almost none",
+                    "Steady",
+                    "background",
+                ),
+            ]
+        )
+        return page.table
+
+    def test_an_unfitted_table_is_measured_no_narrower_than_its_columns(self):
+        table = self.make_table()
+        widths = [column.get_fixed_width() for column in table.get_columns()[:-1]]
+        self.assertEqual(widths, [-1] * 5)
+        content = Gtk.ColumnView.do_measure(
+            table, Gtk.Orientation.HORIZONTAL, -1
+        )[0]
+        self.assertGreater(content, loads_page.MINIMUM_TABLE_WIDTH)
+        narrow = table.measure(
+            Gtk.Orientation.VERTICAL, loads_page.MINIMUM_TABLE_WIDTH
+        )[0]
+        self.assertEqual(narrow, table.measure(Gtk.Orientation.VERTICAL, content)[0])
+
+    def test_measuring_an_unfitted_table_complains_about_nothing(self):
+        # The defect was measured from GTK's side: a table that had not been
+        # fitted yet was handed a width narrower than what its columns need
+        # by content alone, and the column view inside it answered with a
+        # warning about its rows. The heights are taken at the narrowest
+        # width the table allows, at the content minimum of the columns and
+        # at a width below both, which all have to agree: a row of the table
+        # never wraps, so the width it is measured at cannot change its
+        # height. Measuring the table itself at 16 also makes GTK warn that
+        # the table needs its own 240; that line names the table, not the
+        # column view, and comes from the caller of this test.
+        script = (
+            "import gi\n"
+            "gi.require_version('Adw', '1')\n"
+            "gi.require_version('Gtk', '4.0')\n"
+            "from gi.repository import Gtk\n"
+            "from kleinia_workloads.pages import loads\n"
+            "Gtk.init()\n"
+            "page = loads.LoadsPage()\n"
+            "page.build()\n"
+            "page.model.set_rows([\n"
+            "    loads.LoadsRow('app-a.scope', 'Jitsi Meet', 'video-call',\n"
+            "                   'Interactive', 'Low latency', 'Steady', 'focused'),\n"
+            "    loads.LoadsRow('app-b.scope', 'cargo build', 'build',\n"
+            "                   'Throughput', 'Mixed', 'Growing', 'visible'),\n"
+            "])\n"
+            "table = page.table\n"
+            "fitted = [c.get_fixed_width() for c in table.get_columns()]\n"
+            "content = Gtk.ColumnView.do_measure(\n"
+            "    table, Gtk.Orientation.HORIZONTAL, -1)[0]\n"
+            "heights = [table.measure(Gtk.Orientation.VERTICAL, width)[0]\n"
+            "           for width in (16, loads.MINIMUM_TABLE_WIDTH, content)]\n"
+            "print('unfitted', fitted)\n"
+            "print('content', content)\n"
+            "print('heights', *heights)\n"
+        )
+        environment = dict(os.environ)
+        environment["KLEINIA_WORKLOADS_LOCALEDIR"] = LOCALE_DIR
+        environment["GDK_BACKEND"] = "x11"
+        environment["PYTHONPATH"] = SRC
+        environment.pop("LANGUAGE", None)
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=ROOT,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("unfitted [-1, -1, -1, -1, -1, 16]", result.stdout)
+        content = int(
+            next(
+                line for line in result.stdout.splitlines() if line.startswith("content ")
+            ).split()[1]
+        )
+        heights = [
+            int(part)
+            for part in next(
+                line
+                for line in result.stdout.splitlines()
+                if line.startswith("heights ")
+            ).split()[1:]
+        ]
+        self.assertGreater(content, loads_page.MINIMUM_TABLE_WIDTH)
+        self.assertEqual(heights[0], heights[2])
+        self.assertEqual(heights[1], heights[2])
+        for line in result.stderr.splitlines():
+            if "Trying to measure" in line:
+                self.assertIn("KleiniaLoadsTable", line)
+
+
+@unittest.skipUnless(have_display(), "the UI tests need a display (run under xvfb-run)")
 class ScreenshotTest(unittest.TestCase):
     """The screenshot runner of the launcher."""
 
