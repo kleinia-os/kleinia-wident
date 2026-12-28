@@ -58,6 +58,12 @@ class OverviewPage(Page):
 
     def build(self) -> None:
         self.body.set_margin_top(12)
+        # The Evidence button is a flat button whose padding hangs past the
+        # content edge, the way the design puts its label flush with the edge.
+        # The body therefore ends half a step before the edge and every block
+        # that ends on the edge carries the other half; the needs header,
+        # which holds the button, carries none.
+        self.body.set_margin_end(12)
         self.headline = Gtk.Label(xalign=0)
         self.headline.add_css_class("title-1")
         self.headline.set_wrap(True)
@@ -125,7 +131,7 @@ class OverviewPage(Page):
         self.timeline_widget.set_formatter(self.ctx.formatter)
         self.timeline_widget.set_activated_callback(self.open_detail)
         self.timeline_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.timeline_box.set_spacing(12)
+        self.timeline_box.set_spacing(18)
         self.timeline_box.append(timeline_header)
         self.timeline_box.append(self.timeline_widget)
         self.body.append(self.timeline_box)
@@ -142,6 +148,19 @@ class OverviewPage(Page):
         self.footnote.set_wrap(True)
         self.footnote.set_hexpand(True)
         self.body.append(self.footnote)
+
+        for block in (
+            title_block,
+            self.focus_banner,
+            self.need_strip,
+            self.timeline_box,
+            self.footnote,
+            self.status_label,
+        ):
+            block.set_margin_end(12)
+        # Two pixels more than the block spacing above the chart: the chart
+        # then starts 30 below the heading, as the design spaces it.
+        self.timeline_widget.set_margin_top(2)
 
     # -- data --------------------------------------------------------------
 

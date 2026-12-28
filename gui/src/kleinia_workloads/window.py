@@ -202,12 +202,17 @@ class MainWindow(Adw.ApplicationWindow):
         sidebar_page = Adw.NavigationPage(title=_("Kleinia Workloads"))
         sidebar_toolbar = Adw.ToolbarView()
         sidebar_header = Adw.HeaderBar()
-        sidebar_header.set_centering_policy(Adw.CenteringPolicy.LOOSE)
+        # The title of the sidebar is the app name at the leading edge of its
+        # bar, not a centred window title: the automatic title is off and the
+        # label is packed at the start, where the design puts it.
+        sidebar_header.set_show_title(False)
         sidebar_title = Gtk.Label(label=_("Kleinia Workloads"), xalign=0)
         sidebar_title.set_hexpand(True)
-        sidebar_title.set_halign(Gtk.Align.FILL)
+        sidebar_title.set_halign(Gtk.Align.START)
+        sidebar_title.set_valign(Gtk.Align.START)
+        sidebar_title.set_margin_start(6)
         sidebar_title.add_css_class("heading")
-        sidebar_header.set_title_widget(sidebar_title)
+        sidebar_header.pack_start(sidebar_title)
         sidebar_header.pack_end(self._menu_button())
         sidebar_toolbar.add_top_bar(sidebar_header)
         sidebar_toolbar.set_content(self.sidebar)

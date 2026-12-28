@@ -725,9 +725,9 @@ class Timeline(Gtk.Widget):
 
     A fixed label column, one track per row, rounded blocks per scenario
     interval and a wall clock axis: the geometry follows the design — 128
-    for the label column, 38 per subject row, 58 for the system track and 26
-    for the axis — and the segment coordinates come from
-    `timeline.Segment`, which normalises them to the window.
+    for the label column, 38 per subject row, 58 for the system track with
+    four more below it, and 22 for the axis — and the segment coordinates
+    come from `timeline.Segment`, which normalises them to the window.
 
     A block of a subject that had the focus is drawn opaque, everything else
     at 30% alpha; time without a recognized scenario uses the dimmed
@@ -742,7 +742,10 @@ class Timeline(Gtk.Widget):
     LABEL_WIDTH = 128
     ROW_HEIGHT = 38
     SYSTEM_HEIGHT = 58
-    AXIS_HEIGHT = 26
+    # The design keeps four pixels between the system track and the first
+    # subject, so a subject track never touches the scene band above it.
+    SYSTEM_GAP = 4
+    AXIS_HEIGHT = 22
     TRACK_INSET = 0
 
     def __init__(self) -> None:
@@ -801,9 +804,22 @@ class Timeline(Gtk.Widget):
     def _row_height(self, row) -> float:
         return self.SYSTEM_HEIGHT if row.unit is None else self.ROW_HEIGHT
 
-    def _height(self) -> int:
+    def _layout(self) -> list[tuple]:
+        """Every row with the top it starts at, the system gap included."""
+        placed = []
+        top = 0.0
         rows = self._rows()
-        body = sum(self._row_height(row) for row in rows)
+        for index, row in enumerate(rows):
+            height = self._row_height(row)
+            placed.append((row, top, height))
+            top += height
+            if row.unit is None and index + 1 < len(rows):
+                top += self.SYSTEM_GAP
+        return placed
+
+    def _height(self) -> int:
+        placed = self._layout()
+        body = placed[-1][1] + placed[-1][2] if placed else 0
         return int(body) + self.TRACK_INSET + self.AXIS_HEIGHT
 
     def do_snapshot(self, snapshot: Gtk.Snapshot) -> None:
@@ -818,12 +834,11 @@ class Timeline(Gtk.Widget):
         track_left = float(self.LABEL_WIDTH)
         track_width = max(1.0, float(width) - track_left)
         y = 0.0
-        for row in self._rows():
-            row_height = self._row_height(row)
+        for row, top, row_height in self._layout():
             self._draw_row(
                 snapshot,
                 row,
-                y,
+                top,
                 row_height,
                 track_left,
                 track_width,
@@ -831,7 +846,7 @@ class Timeline(Gtk.Widget):
                 dimmed,
                 palette,
             )
-            y += row_height
+            y = top + row_height
         y += self.TRACK_INSET
         self._draw_axis(snapshot, chart, y, track_left, track_width, dimmed)
 
@@ -932,15 +947,12 @@ class Timeline(Gtk.Widget):
     # -- pointing and clicking --------------------------------------------
 
     def _row_at(self, y: float):
-        rows = self._rows()
-        if not rows:
+        placed = self._layout()
+        if not placed:
             return None
-        offset = 0.0
-        for row in rows:
-            height = self._row_height(row)
-            if offset <= y < offset + height:
-                return row, offset, height
-            offset += height
+        for row, top, height in placed:
+            if top <= y < top + height:
+                return row, top, height
         return None
 
     def _ratio_at(self, x: float) -> float | None:
