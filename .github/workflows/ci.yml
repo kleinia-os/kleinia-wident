@@ -34,10 +34,11 @@ jobs:
           sudo apt-get update
           # libclang-dev: bindgen generates the PipeWire bindings at build time
           # dbus-broker: tests/e2e-replay.sh gets its private bus
-          # python3-gi + gettext: `just test` ends with the GUI gate (unit
-          # tests, translation check, interface scan); the UI smoke test needs
-          # a display and skips itself here
-          sudo apt-get install -y libclang-dev libpipewire-0.3-dev pipewire-bin pkg-config dbus-broker python3-gi gettext
+          # python3-gi, the GTK4 and libadwaita typelibs and gettext: `just
+          # test` ends with the GUI gate (unit tests, translation check,
+          # interface scan); the UI smoke test needs a display and skips
+          # itself here
+          sudo apt-get install -y libclang-dev libpipewire-0.3-dev pipewire-bin pkg-config dbus-broker python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gettext
           curl -fsSL -o just.tgz https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-x86_64-unknown-linux-musl.tar.gz
           tar -xzf just.tgz just && sudo install -m 0755 just /usr/local/bin/just
           curl -fsSL -o nfpm.tgz https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz
