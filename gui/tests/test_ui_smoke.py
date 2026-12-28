@@ -37,6 +37,7 @@ from gi.repository import Adw, Gio, GLib, Gtk
 from kleinia_workloads import i18n
 from kleinia_workloads.app import WorkloadsApp
 from kleinia_workloads.backend import BackendError, MockBackend
+from kleinia_workloads.pages import loads as loads_page
 from kleinia_workloads.pages.detail import DetailPage
 from kleinia_workloads.pages.rules import RulesPage
 from kleinia_workloads.window import MainWindow
@@ -504,6 +505,102 @@ class PagesTest(unittest.TestCase):
         run_loop_until(lambda: page.table.get_width() > 0)
         self.assertGreaterEqual(page.table.get_width(), 620)
         self.assertTrue(page.memory_column.get_visible())
+
+    # -- the width of the table --------------------------------------------
+
+    def visible_widths(self, page):
+        """The fixed widths of the columns the table shows, in order."""
+        return [
+            column.get_fixed_width()
+            for column in page.table.get_columns()
+            if column.get_visible()
+        ]
+
+    def state_of_widths(self, window, page):
+        """What the widths of the window, the body and the columns are."""
+        return (
+            window.get_surface().get_width() if window.get_surface() else 0,
+            page.body.get_width(),
+            page.table.get_width(),
+            tuple(self.visible_widths(page)),
+        )
+
+    def settle(self, window, page):
+        """Pump the loop until the widths have stood still for five samples.
+
+        A resize that crosses the breakpoint of the sidebar animates the
+        sidebar away, and the widths of the page wander while it does; the
+        last state is the one the user sees.
+        """
+        stable = 0
+        last = self.state_of_widths(window, page)
+        for _ in range(100):
+            pump(0.04)
+            now = self.state_of_widths(window, page)
+            stable = stable + 1 if now == last else 0
+            last = now
+            if stable >= 5:
+                break
+        return last
+
+    def test_the_table_takes_the_width_of_the_page_and_nothing_more(self):
+        window, page = self.open_page("call", "loads")
+        surface, body, table, widths = self.settle(window, page)
+        # The window keeps the width it was asked for. An Adw.Window draws
+        # its shadow outside the widget, so the surface is the 1000 the
+        # default size names; a table that asked for more room than the
+        # window has would have pushed the surface wider than that.
+        self.assertEqual(surface, 1000)
+        self.assertEqual(table, body)
+        self.assertEqual(sum(widths), table)
+        # The table measures itself as one constant: the floor of the card,
+        # not the widths its columns happen to have. That is what keeps the
+        # window from asking for the room its columns were just given.
+        minimum, natural, _, _ = page.table.measure(Gtk.Orientation.HORIZONTAL, -1)
+        self.assertEqual(minimum, loads_page.MINIMUM_TABLE_WIDTH)
+        self.assertEqual(natural, loads_page.MINIMUM_TABLE_WIDTH)
+        self.assertEqual(window.measure(Gtk.Orientation.HORIZONTAL, -1)[0], 640)
+
+    def test_the_columns_follow_a_window_that_grows_and_shrinks(self):
+        window, page = self.open_page("call", "loads")
+        self.settle(window, page)
+        for size in ((1200, 800), (680, 700)):
+            with self.subTest(size=size):
+                window.set_default_size(*size)
+                surface, body, table, widths = self.settle(window, page)
+                self.assertEqual(surface, size[0])
+                self.assertEqual(table, body)
+                self.assertEqual(sum(widths), table)
+                self.assertEqual(
+                    page.memory_column.get_visible(),
+                    window.get_width() > loads_page.NARROW_WIDTH,
+                )
+                self.assertEqual(len(widths), 6 if window.get_width() > 720 else 5)
+
+    def test_a_running_window_complains_about_nothing(self):
+        # The window of the defect: the default 1000 by 700, with the loads
+        # page open. The table used to ask for two pixels more than the
+        # window had and the window said so, over and over.
+        environment = dict(os.environ)
+        environment["KLEINIA_WORKLOADS_LOCALEDIR"] = LOCALE_DIR
+        environment["GDK_BACKEND"] = "x11"
+        environment["PYTHONPATH"] = SRC
+        environment.pop("LANGUAGE", None)
+        process = subprocess.Popen(
+            [sys.executable, "-m", "kleinia_workloads", "--mock", "call", "--open", "loads"],
+            cwd=ROOT,
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            time.sleep(5)
+        finally:
+            process.terminate()
+        _, stderr = process.communicate(timeout=30)
+        self.assertNotIn("exceeds", stderr)
+        self.assertNotIn("Trying to measure", stderr)
 
     def test_the_table_speaks_chinese(self):
         window, page = self.open_page("call", "loads", language="zh_CN")

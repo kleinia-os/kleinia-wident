@@ -25,7 +25,19 @@ The memory column is the first thing a narrow page gives up: at a window of
 keep their room. The columns take the widths of the design, in the proportion
 1.35 : 1.25 : 1 : 1 : 1 and 1.3 : 1.2 : 1 : 1 without the memory column, which
 leaves the widest share to the program names and keeps a name such as
-"cargo build" whole in a half-width window.
+"cargo build" whole in a half-width window. `column_widths` cuts those shares
+out of the width the table has, and the widths add up to that width to the
+pixel, so a row never overflows its table.
+
+`LoadsTable` is the column view of the page with one rule of its own: it
+measures itself as one constant width, never as the sum of the widths of its
+columns. A column with a fixed width asks for exactly that width both as its
+minimum and as its natural size, so the sum would be a minimum the window
+cannot go below and a natural size it cannot grow past — the widths would
+have to fit a width that the widths themselves decide. The constant hands
+that decision to the page body instead: the card takes the whole width of the
+body, every allocation tells the page the width the table got and the columns
+are fitted to it.
 """
 
 from __future__ import annotations
@@ -43,7 +55,14 @@ from ..i18n import _, ngettext
 from ..widgets import ColorDot, series_palette
 from . import Page
 
-__all__ = ["ATTENTION_SECTIONS", "LoadsModel", "LoadsPage", "LoadsRow"]
+__all__ = [
+    "ATTENTION_SECTIONS",
+    "LoadsModel",
+    "LoadsPage",
+    "LoadsRow",
+    "LoadsTable",
+    "column_widths",
+]
 
 # The sections of the table, in the order of the design: the attention the
 # rows have in common, then the title they are shown under. ``None`` is the
@@ -62,6 +81,12 @@ FIRST_CELL_START = 18
 COLUMN_GAP = 12
 WIDE_RATIOS = (1.35, 1.25, 1.0, 1.0, 1.0)
 NARROW_RATIOS = (1.3, 1.2, 1.0, 1.0)
+# The width the table reports to its parent, as both its minimum and its
+# natural size. It is a constant so that the widths of the columns, which
+# are fitted to the width the table ends up with, never take part in
+# deciding that width. Any width at or above this one leaves every column a
+# share of at least one pixel.
+MINIMUM_TABLE_WIDTH = 240
 
 
 def _section_titles() -> dict[str | None, str]:
@@ -80,6 +105,49 @@ def section_title(attention: str | None) -> str:
     if attention in titles:
         return titles[attention]
     return titles[None]
+
+
+def column_widths(table_width: int, wide: bool) -> list[int]:
+    """The fixed widths of the columns of a table ``table_width`` wide.
+
+    The widths come in the order the columns are appended — program, scene,
+    CPU, disk, memory (only when ``wide``) and the chevron — and add up to
+    ``table_width`` exactly, to the pixel.
+
+    Each column takes its share of the room a row has, which is the width of
+    the table less the chevron column, less one `COLUMN_GAP` per column and
+    less the leading inset of the first column, in the ratios of the design:
+    1.35 : 1.25 : 1 : 1 : 1 with the memory column, 1.3 : 1.2 : 1 : 1 without
+    it. Every column is a gap wider than its share, and the program column
+    carries `FIRST_CELL_START` less the six the style already insets a cell
+    by, so the text starts where the design puts it. The chevron column is
+    `CHEVRON_WIDTH` plus `CHEVRON_END`, the arrow and the room to its right.
+
+    The shares are cut at rounded cumulative proportions — the boundary
+    between two neighbours is ``round(room * running ratio / total ratio)``
+    — and not by rounding each share on its own. Each column then gets the
+    whole gap between its two boundaries, so no rounding error can add up:
+    the widths are the width of the table even when the shares are not whole
+    numbers, which is what keeps a row from overflowing by a pixel or two.
+
+    ``table_width`` is expected to be at least `MINIMUM_TABLE_WIDTH`, where
+    every share is at least one pixel wide.
+    """
+    ratios = WIDE_RATIOS if wide else NARROW_RATIOS
+    room = table_width - CHEVRON_WIDTH - CHEVRON_END - COLUMN_GAP * len(ratios)
+    room -= FIRST_CELL_START - 6
+    total = sum(ratios)
+    widths: list[int] = []
+    start = 0
+    running = 0.0
+    for index, ratio in enumerate(ratios):
+        running += ratio
+        end = round(room * running / total)
+        inset = FIRST_CELL_START - 6 if index == 0 else 0
+        widths.append(end - start + COLUMN_GAP + inset)
+        start = end
+    widths.append(CHEVRON_WIDTH + CHEVRON_END)
+    return widths
 
 
 class LoadsRow(GObject.Object):
@@ -214,6 +282,71 @@ def _group_of(row: LoadsRow) -> str | None:
     return None
 
 
+class LoadsTable(Gtk.ColumnView):
+    """The table of the loads page, which never asks for the room it fits in.
+
+    `Gtk.ColumnView` measures as wide as its columns ask for, and a column
+    with a fixed width asks for exactly that width as its minimum and as its
+    natural size alike. Taken together that is a width that the columns
+    themselves decide: the minimum would keep the window from becoming
+    narrower than the widths fitted a moment ago, and the natural size would
+    keep the table at that width however wide the window becomes, because a
+    wider allocation does not change a natural size and so no width change
+    would ever be announced.
+
+    This view therefore measures its width as `MINIMUM_TABLE_WIDTH`, both as
+    its minimum and as its natural size, and lets its parent decide how wide
+    it gets. The card around it is set to expand, so the table takes the
+    whole width the page body offers. A widget is not told about its new
+    width as a property change in this GTK — ``notify::width`` stays silent
+    through a resize — so the width the table was allocated reaches the page
+    from `do_size_allocate`, before the rows of the new width are laid out,
+    and `LoadsPage._fit_columns` gives the columns exactly that width. The
+    height is measured by the column view itself, which counts its rows and
+    their lines.
+    """
+
+    __gtype_name__ = "KleiniaLoadsTable"
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._width_handler = None
+        self._allocated_width = -1
+
+    def set_width_handler(self, handler) -> None:
+        """Call ``handler(width)`` when the table is given another width."""
+        self._width_handler = handler
+
+    def do_size_allocate(self, width: int, height: int, baseline: int) -> None:
+        # The width of a widget is not announced as a property change in this
+        # GTK, so the allocation itself is where a new width is heard of. The
+        # handler runs before the column view lays its rows out, which is
+        # what gives the columns the width they are about to be drawn in.
+        if width != self._allocated_width:
+            self._allocated_width = width
+            if self._width_handler is not None:
+                self._width_handler(width)
+        Gtk.ColumnView.do_size_allocate(self, width, height, baseline)
+
+    def do_measure(self, orientation: Gtk.Orientation, for_size: int):
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            return (MINIMUM_TABLE_WIDTH, MINIMUM_TABLE_WIDTH, -1, -1)
+        # A row of this table never wraps: every label ellipsizes at the end
+        # of its line instead, so the height of the rows does not depend on
+        # the width. Measuring them at the width the columns are fitted to
+        # therefore gives the same height as measuring them at ``for_size``,
+        # and it keeps the column view from measuring its rows narrower than
+        # its columns, which it reports as a warning in every pass in which
+        # the window has just become narrower and the columns are one fitting
+        # behind.
+        fitted = sum(
+            column.get_fixed_width()
+            for column in self.get_columns()
+            if column.get_visible() and column.get_fixed_width() > 0
+        )
+        return Gtk.ColumnView.do_measure(self, orientation, max(for_size, fitted))
+
+
 class _SceneCell(Gtk.Box):
     """The scene of a row: a colour dot and the name, or a dimmed dash."""
 
@@ -286,19 +419,22 @@ class LoadsPage(Page):
         self.search_bar.set_key_capture_widget(self)
         self.insert_child_after(self.search_bar, self.banner)
 
-        self.table = Gtk.ColumnView(model=self.selection)
+        self.table = LoadsTable(model=self.selection)
         self.table.add_css_class("data-table")
         self.table.set_show_row_separators(False)
         self.table.set_show_column_separators(False)
         self.table.set_single_click_activate(True)
+        self.table.set_hexpand(True)
         self.table.connect("activate", self._on_row_activated)
         self._build_columns()
-        self.table.connect("notify::width", self._on_width_changed)
+        self.table.set_width_handler(self._on_width_changed)
         self.table.connect("map", self._on_table_mapped)
 
         table_frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         table_frame.add_css_class("card")
+        table_frame.set_hexpand(True)
         table_frame.append(self.table)
+        self.table_frame = table_frame
         self.body.append(table_frame)
         self._install_shortcuts()
 
@@ -504,17 +640,18 @@ class LoadsPage(Page):
         super().tick()
         self._update_memory_column()
 
-    def _update_memory_column(self) -> None:
-        root = self.get_root()
-        if root is None:
-            return
-        width = root.get_width()
-        if width <= 0:
-            return
-        self.memory_column.set_visible(width > NARROW_WIDTH)
-        self._fit_columns()
+    def _update_memory_column(self, width: int | None = None) -> None:
+        """Show the memory column where the page is wide enough for it.
 
-    def _fit_columns(self) -> None:
+        ``width`` is the width the table has just been given; without one the
+        width of the table now is taken.
+        """
+        root = self.get_root()
+        if root is not None and root.get_width() > 0:
+            self.memory_column.set_visible(root.get_width() > NARROW_WIDTH)
+        self._fit_columns(width)
+
+    def _fit_columns(self, width: int | None = None) -> None:
         """Give the columns the widths of the design on the current page.
 
         The design divides the room a row has, after the 18 of the leading
@@ -522,29 +659,31 @@ class LoadsPage(Page):
         ratios of its rule for this table — 1.35 : 1.25 : 1 : 1 : 1 with the
         memory column, 1.3 : 1.2 : 1 : 1 without it — and puts a gap of 12
         between two columns, which is why every column is a gap wider than
-        its share.
+        its share. `column_widths` does that arithmetic, and the widths it
+        returns add up to the width of the table, so the columns fill the
+        table without overflowing it or leaving it short.
         """
-        width = self.table.get_width()
-        if width <= 0:
+        if width is None:
+            width = self.table.get_width()
+        if width < MINIMUM_TABLE_WIDTH:
+            # Before the first allocation there is no width to divide.
             return
-        columns = [self.program_column, self.scene_column, self.cpu_column, self.disk_column]
-        ratios = list(NARROW_RATIOS)
-        if self.memory_column.get_visible():
+        columns = [
+            self.program_column,
+            self.scene_column,
+            self.cpu_column,
+            self.disk_column,
+        ]
+        wide = self.memory_column.get_visible()
+        if wide:
             columns.append(self.memory_column)
-            ratios = list(WIDE_RATIOS)
-        room = width - COLUMN_GAP * len(columns) - CHEVRON_WIDTH - CHEVRON_END
-        room -= FIRST_CELL_START - 6
-        unit = room / sum(ratios)
-        for column, ratio in zip(columns, ratios):
-            # The style insets every cell by six, so the first column carries
-            # the leading inset less that six: the text of the columns then
-            # starts where the rule of the design puts it.
-            inset = FIRST_CELL_START - 6 if column is self.program_column else 0
-            column.set_fixed_width(max(1, round(unit * ratio)) + COLUMN_GAP + inset)
-        self.chevron_column.set_fixed_width(CHEVRON_WIDTH + CHEVRON_END)
+        columns.append(self.chevron_column)
+        for column, column_width in zip(columns, column_widths(width, wide)):
+            column.set_fixed_width(column_width)
 
-    def _on_width_changed(self, table: Gtk.ColumnView, pspec) -> None:
-        self._update_memory_column()
+    def _on_width_changed(self, width: int) -> None:
+        """Follow the width the table has been given."""
+        self._update_memory_column(width)
 
     def command_line(self) -> str:
         return "wident show"
