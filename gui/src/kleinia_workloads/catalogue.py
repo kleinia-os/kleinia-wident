@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .i18n import _
+from .i18n import _, ngettext
 
 SCENES: tuple[str, ...] = (
     "video-call",
@@ -35,6 +35,14 @@ SCENES: tuple[str, ...] = (
     "backup-transfer",
     "batch-compute",
     "virtual-machine",
+)
+
+PACKS: tuple[str, ...] = (
+    "io.kleinia.core",
+    "io.kleinia.apps.dev",
+    "io.kleinia.apps.games",
+    "io.kleinia.apps.launchers",
+    "io.kleinia.apps.system",
 )
 
 _ICONS: dict[str, str] = {
@@ -116,6 +124,21 @@ def _pack_names() -> dict[str, str]:
         "io.kleinia.apps.games": _("Games"),
         "io.kleinia.apps.launchers": _("Game launchers"),
         "io.kleinia.apps.system": _("System and agents"),
+    }
+
+
+def _pack_descriptions() -> dict[str, str]:
+    """The purpose line of each known pack except the core pack.
+
+    The core pack declares the fallback rules instead of a set of programs,
+    so its line counts the scenes it declares and is built by
+    `pack_description` rather than listed here.
+    """
+    return {
+        "io.kleinia.apps.dev": _("Compiling, local inference, backup and transfer"),
+        "io.kleinia.apps.games": _("Steam, GameMode and desktop games"),
+        "io.kleinia.apps.launchers": _("UMU, Heroic and Lutris"),
+        "io.kleinia.apps.system": _("Virtual machines, system agents and app agents"),
     }
 
 
@@ -216,6 +239,24 @@ def series_index(scenario: str | None) -> int | None:
 def pack_name(pack: str) -> str:
     """The name of a rule pack, or the raw id when it is unknown."""
     return _pack_names().get(pack, pack)
+
+
+def pack_description(pack: str, scenes: int) -> str | None:
+    """The purpose line of a rule pack, or ``None`` when it is unknown.
+
+    ``scenes`` is the number of scenes the daemon reports for the pack. The
+    core pack declares the fallback rules and no programs of its own, so its
+    line says how many scenes come with those rules; the other known packs
+    name the programs they cover. An unknown pack has no line and the caller
+    keeps the plain scene count.
+    """
+    if pack == "io.kleinia.core":
+        return ngettext(
+            "{n} scene and the fallback rules",
+            "{n} scenes and the fallback rules",
+            scenes,
+        ).format(n=scenes)
+    return _pack_descriptions().get(pack)
 
 
 def lane_name(axis: str, value: str | None) -> str:

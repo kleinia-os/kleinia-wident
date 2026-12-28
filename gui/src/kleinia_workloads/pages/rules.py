@@ -341,11 +341,14 @@ class RulesPage(Page):
         self._clear(self.system_rules_list)
         for pack in state.rules.loaded:
             count = self._scenes_per_pack.get(pack, 0)
+            description = catalogue.pack_description(pack, count)
+            if description is None:
+                description = ngettext("{n} scene", "{n} scenes", count).format(
+                    n=self.ctx.formatter.count(count)
+                )
             row = Adw.ActionRow(
                 title=catalogue.pack_name(pack),
-                subtitle=ngettext("{n} scene", "{n} scenes", count).format(
-                    n=self.ctx.formatter.count(count)
-                ),
+                subtitle=description,
             )
             row.set_activatable(False)
             suffix = Gtk.Label(label=pack)
