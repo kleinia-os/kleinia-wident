@@ -49,6 +49,15 @@
       <arg type="a(ss)" direction="out"/>
     </method>
     <!--
+     What the subjects and the system-wide scenario were during the last
+     `window_ms` milliseconds, as JSON. The window is one minute at least
+     and one hour at most.
+     -->
+    <method name="GetHistory">
+      <arg name="window_ms" type="u" direction="in"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <!--
      Reads the rule packs and the desktop entries again. Needs root.
      -->
     <method name="Reload">

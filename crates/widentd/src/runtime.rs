@@ -57,6 +57,7 @@ use wident_providers::{
 
 use crate::{
     dbus,
+    history::{self, WallClock},
     log::{self, Level},
     options::{Options, Serving},
     queue::{Control, Queue, Signal},
@@ -206,6 +207,8 @@ pub struct Core {
     pub engine: Arc<Mutex<Engine>>,
     /// What the last loading of the rule packs refused.
     pub rules: Mutex<RuleReports>,
+    /// What every published value was during the last hour.
+    pub history: history::Log,
 }
 
 impl Core {
@@ -980,16 +983,17 @@ impl Main {
 /// changed, a subject that ended, the system-wide state. Commands are not
 /// dealt with here; what the changes are is read from the core at the
 /// moment they are announced.
+///
+/// The history is written here, for the same reason the signals are sent
+/// here: what a client was told is exactly what the history holds.
 pub fn announce(core: &Core, outbox: Option<&async_channel::Sender<Signal>>, outputs: &[Output], at_us: u64) {
-    let Some(outbox) = outbox else {
-        return;
-    };
     for output in outputs {
         let signal = match output {
             Output::ProfileChanged { unit } => {
                 let Some(profile) = lock(&core.engine).profile(unit) else {
                     continue;
                 };
+                core.history.profile(unit, &profile);
                 match serde_json::to_string(&profile) {
                     Ok(json) => Signal::new("ProfileChanged", unit.clone(), json, at_us),
                     Err(error) => {
@@ -998,9 +1002,13 @@ pub fn announce(core: &Core, outbox: Option<&async_channel::Sender<Signal>>, out
                     }
                 }
             }
-            Output::SubjectRemoved { unit } => Signal::new("SubjectRemoved", unit.clone(), String::new(), at_us),
+            Output::SubjectRemoved { unit } => {
+                core.history.removed(unit);
+                Signal::new("SubjectRemoved", unit.clone(), String::new(), at_us)
+            }
             Output::SystemChanged => {
                 let state = core.system_state(at_us);
+                core.history.system(&state);
                 match serde_json::to_string(&state) {
                     Ok(json) => Signal::new("SystemChanged", String::new(), json, at_us),
                     Err(error) => {
@@ -1010,6 +1018,9 @@ pub fn announce(core: &Core, outbox: Option<&async_channel::Sender<Signal>>, out
                 }
             }
             Output::Command(_) => continue,
+        };
+        let Some(outbox) = outbox else {
+            continue;
         };
         // The outbox has no bound: a D-Bus thread drains it, and the daemon
         // puts one item in per change. A closed outbox means the bus is
@@ -1059,6 +1070,7 @@ fn core(rules_dirs: &[PathBuf], started: u64) -> Result<Arc<Core>, RuntimeError>
         stats: Arc::new(Stats::start(started)),
         engine: Arc::new(Mutex::new(Engine::new(rules))),
         rules: Mutex::new(RuleReports { rejected: refused }),
+        history: history::Log::new(Arc::new(WallClock)),
     }))
 }
 
@@ -1342,6 +1354,7 @@ mod tests {
             stats: Arc::new(Stats::start(0)),
             engine: Arc::new(Mutex::new(Engine::new(wident_rules::RuleSet::builtin().0))),
             rules: Mutex::new(RuleReports { rejected: Vec::new() }),
+            history: history::Log::new(Arc::new(WallClock)),
         });
         let cgroup_root = cgroup::locate_root(&core.meter).expect("the cgroup v2 filesystem");
         let pidfds = PidfdWatch::new().expect("pid file descriptors can be watched");

@@ -540,6 +540,88 @@ pub struct Dominant {
     pub stable_ms: u64,
 }
 
+/// One stretch of time during which the system-wide scenario stayed the
+/// same. Times are milliseconds since the Unix epoch, and a segment reaches
+/// up to but not including its `end_ms`: the value changed there, so the
+/// next segment of the same track starts there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SystemSegment {
+    /// When the value was first published, in wall-clock milliseconds.
+    pub start_ms: u64,
+    /// When it was replaced, or the time of the query for the value that is
+    /// still in force, in wall-clock milliseconds; always greater than
+    /// `start_ms`.
+    pub end_ms: u64,
+    /// Dominant scenario at the time, `null` while no scenario was dominant.
+    pub scenario: Option<String>,
+    /// Subject the dominant scenario was taken from, `null` together with
+    /// [`SystemSegment::scenario`].
+    pub unit: Option<String>,
+}
+
+/// One stretch of time during which a subject's published scenario and
+/// attention stayed the same. Times are wall-clock milliseconds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubjectSegment {
+    /// When the values were first published, in wall-clock milliseconds.
+    pub start_ms: u64,
+    /// When they were replaced, or the time of the query for the values that
+    /// are still in force, in wall-clock milliseconds; always greater than
+    /// `start_ms`.
+    pub end_ms: u64,
+    /// Scenario the subject had at the time, `null` when none was
+    /// established.
+    pub scenario: Option<String>,
+    /// Whether the subject owned the focused window at the time. A subject
+    /// whose attention was unknown counts as not focused.
+    pub focused: bool,
+}
+
+/// The history of one subject: what it was and how its scenario and
+/// attention changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistorySubject {
+    /// Subject identifier, see [`Manager::subject_id`].
+    pub unit: String,
+    /// Desktop id the subject was first seen with, `null` when it had none.
+    /// It does not follow later changes: an application does not change id,
+    /// and a subject that ends keeps the name it was known by.
+    pub desktop_id: Option<String>,
+    /// File name of the first executable the subject was first seen with,
+    /// `null` when it had none. It does not follow later changes either.
+    pub exe: Option<String>,
+    /// Whether the subject is still tracked. A subject that ended stays in
+    /// the history for as long as it has segments inside the window.
+    pub live: bool,
+    /// The subject's segments, oldest first, clipped to the window.
+    pub segments: Vec<SubjectSegment>,
+}
+
+/// The scenarios of the last hour, as `GetHistory` answers them.
+///
+/// `system` and every subject's `segments` are clipped to
+/// `[now_ms - window_ms, now_ms]`, adjacent equal values are one segment,
+/// and the segment in force at the time of the query ends at `now_ms`. A
+/// subject without a segment inside the window is not listed, and neither
+/// is a stretch that has no length at the moment of the query.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct History {
+    /// Value of [`SCHEMA_VERSION`].
+    pub schema: u32,
+    /// Length of the window that was asked for, clamped to one minute at
+    /// least and one hour at most.
+    pub window_ms: u64,
+    /// Wall-clock time of the query, in milliseconds since the Unix epoch.
+    pub now_ms: u64,
+    /// `true` when the daemon dropped segments it would otherwise have
+    /// kept, so the history is not the whole hour.
+    pub truncated: bool,
+    /// The system-wide scenario, oldest first.
+    pub system: Vec<SystemSegment>,
+    /// The subjects, sorted by [`HistorySubject::unit`].
+    pub subjects: Vec<HistorySubject>,
+}
+
 /// Keys of the `a{sv}` dictionary returned by `GetStats`. Every key is
 /// always present; counters are `t`, lists are `as`, and
 /// [`Self::EVENTS_BY_SOURCE`], [`Self::EVENTS_BY_KIND`] and

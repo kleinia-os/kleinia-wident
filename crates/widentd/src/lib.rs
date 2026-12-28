@@ -28,6 +28,7 @@
 //!   in live mode.
 
 pub mod dbus;
+pub mod history;
 pub mod log;
 pub mod options;
 pub mod queue;

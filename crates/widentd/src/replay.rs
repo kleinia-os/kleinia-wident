@@ -62,6 +62,7 @@ pub fn run_replay(options: Options, records: Vec<Record>) -> Result<(), RuntimeE
         stats: Arc::new(Stats::start(0)),
         engine: engine.clone(),
         rules: Mutex::new(RuleReports { rejected: refused }),
+        history: crate::history::Log::new(Arc::new(crate::history::WallClock)),
     });
     let desktop = Arc::new(Mutex::new(
         wident_providers::desktop::DesktopIndex::open(None, None, core.meter.clone()).map(Arc::new).ok(),

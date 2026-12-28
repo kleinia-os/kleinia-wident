@@ -5,8 +5,10 @@
 //! `io.kleinia.Classify1`.
 //!
 //! * `ListSubjects`, `ListScenarios`, `GetProfile`, `GetSystemState`,
-//!   `GetStats` and `Resolve` are read-only and open to every user through
-//!   the bus policy.
+//!   `GetStats`, `GetHistory` and `Resolve` are read-only and open to every
+//!   user through the bus policy. `GetHistory` answers what the subjects
+//!   and the system-wide scenario were during the last hour, which the
+//!   daemon keeps in memory.
 //! * `Reload` reads the rule packs again. Only root may call it: the bus
 //!   policy does not list it for others, and the daemon checks the caller
 //!   itself as well. A reload that refuses any pack keeps the rule packs in
@@ -335,6 +337,13 @@ impl Classify {
         lock(&self.core.engine).rules().scenario_declarations()
     }
 
+    /// What the subjects and the system-wide scenario were during the last
+    /// `window_ms` milliseconds, as JSON. The window is one minute at least
+    /// and one hour at most.
+    fn get_history(&self, window_ms: u32) -> zbus::fdo::Result<String> {
+        encode(&self.core.history.history(u64::from(window_ms)))
+    }
+
     /// Reads the rule packs and the desktop entries again. Needs root.
     async fn reload(
         &self,
@@ -506,6 +515,7 @@ mod tests {
                 stats: Arc::new(Stats::start(0)),
                 engine: Arc::new(Mutex::new(wident_core::Engine::new(rules))),
                 rules: Mutex::new(RuleReports { rejected: Vec::new() }),
+                history: crate::history::Log::new(Arc::new(crate::history::WallClock)),
             }),
             desktop: Arc::new(Mutex::new(None)),
             jobs: None,
