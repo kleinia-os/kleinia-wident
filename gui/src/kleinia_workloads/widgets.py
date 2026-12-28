@@ -840,6 +840,11 @@ class Timeline(Gtk.Widget):
         self.queue_resize()
         self.queue_draw()
 
+    @property
+    def timeline(self) -> timeline_module.Timeline | None:
+        """The chart the widget draws, or ``None`` before the first update."""
+        return self._timeline
+
     def do_measure(self, orientation: Gtk.Orientation, for_size: int):
         if orientation == Gtk.Orientation.HORIZONTAL:
             return (self.LABEL_WIDTH + 120, self.LABEL_WIDTH + 600, -1, -1)

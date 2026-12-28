@@ -329,6 +329,13 @@ class WindowTest(unittest.TestCase):
         )
         self.assertTrue(page.timeline_widget.label)
         self.assertIn("Past hour:", page.timeline_widget.label)
+        chart = page.timeline_widget.timeline
+        self.assertIsNotNone(chart)
+        self.assertIsNone(chart.rows[0].unit)
+        self.assertEqual(
+            [row.name for row in chart.rows[1:]],
+            ["Jitsi Meet", "cargo build", "Decibels", "rsync"],
+        )
         self.assertEqual(page.need_strip.cpu.value_label.get_label(), "Interactive")
         self.assertEqual(page.need_strip.disk.value_label.get_label(), "Low latency")
         self.assertEqual(page.evidence_button.get_label(), "Evidence")

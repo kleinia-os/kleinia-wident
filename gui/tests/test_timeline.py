@@ -149,6 +149,43 @@ class TimelineTest(unittest.TestCase):
             ["app-focus.scope", "app-visible.scope", "app-back.scope"],
         )
 
+    def test_ended_subjects_come_after_every_live_one(self):
+        built = self.build(
+            history(
+                [
+                    subject("app-ended.scope", [segment(0, 50, "build")], live=False),
+                    subject("app-back.scope", [segment(0, 10, "build")]),
+                    subject("app-focus.scope", [segment(0, 5, "game")]),
+                ]
+            ),
+            attention={"app-focus.scope": "focused", "app-back.scope": "background"},
+        )
+        self.assertEqual(
+            [row.unit for row in built.rows[1:]],
+            ["app-focus.scope", "app-back.scope", "app-ended.scope"],
+        )
+        self.assertEqual(built.rows[-1].attention, "unknown")
+
+    def test_one_group_sorts_by_duration_then_by_name(self):
+        built = self.build(
+            history(
+                [
+                    subject("app-b.scope", [segment(0, 10, "build")]),
+                    subject("app-a.scope", [segment(10, 20, "build")]),
+                    subject("app-long.scope", [segment(0, 30, "build")]),
+                ]
+            ),
+            attention={
+                "app-a.scope": "background",
+                "app-b.scope": "background",
+                "app-long.scope": "background",
+            },
+        )
+        self.assertEqual(
+            [row.unit for row in built.rows[1:]],
+            ["app-long.scope", "app-a.scope", "app-b.scope"],
+        )
+
     def test_open_segment_decides_without_a_mapping(self):
         built = self.build(
             history(

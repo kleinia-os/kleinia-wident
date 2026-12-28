@@ -10,12 +10,13 @@ missing, because then the page cannot say which program is in use even
 though every program is still identified on its own. A footnote says that
 identification never changes scheduling.
 
-The page loads three things at once — the system state, the history of the
-last hour and the profile of the focused subject — on a worker thread, and
-renders them when they arrive. The backend's ``changed`` signal is the only
-thing that triggers a reload; the one-second timer of the window only moves
-the right edge of the chart and the "last updated" line forward, so the
-chart keeps sliding towards the present without asking the service again.
+The page loads four things at once — the system state, the history of the
+last hour, the profile of the focused subject and the attention every live
+subject reports — on a worker thread, and renders them when they arrive. The
+backend's ``changed`` signal is the only thing that triggers a reload; the
+one-second timer of the window only moves the right edge of the chart and the
+"last updated" line forward, so the chart keeps sliding towards the present
+without asking the service again.
 """
 
 from __future__ import annotations
@@ -51,6 +52,7 @@ class OverviewPage(Page):
         self._system = None
         self._history = None
         self._profile = None
+        self._attention: dict[str, str] = {}
         self._anchor_ms = 0
         self._anchor_monotonic = 0.0
 
@@ -168,6 +170,15 @@ class OverviewPage(Page):
     # -- data --------------------------------------------------------------
 
     def fetch(self):
+        """Read the system state, the history and what each subject needs.
+
+        Besides the profile of the subject in front, the page asks every live
+        subject of the history for its profile: their attention states are what
+        orders the rows of the chart, and only the profiles can tell "visible"
+        from "background". A subject without a readable profile — one that has
+        already ended, or one the service cannot describe — simply stays out
+        of the table and lands in the last group of the chart.
+        """
         backend = self.ctx.backend
         state = backend.system_state()
         history = backend.history()
@@ -177,13 +188,26 @@ class OverviewPage(Page):
                 profile = backend.profile(state.focus)
             except BackendError:
                 profile = None
-        return state, history, profile
+        attention: dict[str, str] = {}
+        for subject in history.subjects:
+            if not subject.live:
+                continue
+            try:
+                if profile is not None and profile.unit == subject.unit:
+                    subject_profile = profile
+                else:
+                    subject_profile = backend.profile(subject.unit)
+            except BackendError:
+                continue
+            attention[subject.unit] = subject_profile.attention.state
+        return state, history, profile, attention
 
     def render(self, data) -> None:
-        state, history, profile = data
+        state, history, profile, attention = data
         self._system = state
         self._history = history
         self._profile = profile
+        self._attention = attention
         self._anchor_ms = history.now_ms
         self._anchor_monotonic = time.monotonic()
         if state.subjects == 0:
@@ -288,7 +312,12 @@ class OverviewPage(Page):
             return
         now_ms = self.now_ms()
         chart = timeline_module.build_timeline(
-            self._history, now_ms, self.ctx.formatter, catalogue, self._lookup
+            self._history,
+            now_ms,
+            self.ctx.formatter,
+            catalogue,
+            self._lookup,
+            attention=self._attention,
         )
         rows = tuple(
             replace(row, name=self.ctx.unit_name(row.unit) or row.name)
