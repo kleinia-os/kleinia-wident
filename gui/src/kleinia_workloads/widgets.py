@@ -666,18 +666,19 @@ class StatCell(Gtk.Box):
     def __init__(self, caption: str = "") -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.set_hexpand(True)
-        self.set_spacing(4)
+        # The design keeps the ink of the value eight below the ink of the
+        # caption. The two line boxes already carry five of those pixels in
+        # their own leading, so the cell adds none of its own; the value then
+        # carries six pixels under it, which keeps the strip near its designed
+        # height between the two hairlines.
+        self.set_spacing(0)
         self.caption_label = Gtk.Label(label=caption, xalign=0)
         self.caption_label.add_css_class("caption")
         self.caption_label.add_css_class("dimmed")
         self.value_label = Gtk.Label(label="", xalign=0)
         self.value_label.add_css_class("title-2")
         self.value_label.add_css_class("numeric")
-        # The caption line of the style is shorter than the one the design
-        # sets for this block, so the value carries four pixels under it: with
-        # the twelve of the cell the ink of the value then sits as far from
-        # the lower rule as it does in the design.
-        self.value_label.set_margin_bottom(4)
+        self.value_label.set_margin_bottom(6)
         self.append(self.caption_label)
         self.append(self.value_label)
 

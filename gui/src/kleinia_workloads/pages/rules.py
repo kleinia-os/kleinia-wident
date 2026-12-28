@@ -139,10 +139,16 @@ class RulesPage(Page):
         note.set_wrap(True)
         note.set_hexpand(True)
         self.my_rules_list = self._boxed_list()
+        # Ten pixels of ink between the heading and this sentence, sixteen
+        # between it and the list: the two labels share a box that spaces them
+        # by four, and that box stands twelve clear of the list.
+        header = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        header.set_spacing(4)
+        header.append(heading)
+        header.append(note)
         group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        group.set_spacing(4)
-        group.append(heading)
-        group.append(note)
+        group.set_spacing(12)
+        group.append(header)
         group.append(self.my_rules_list)
         return group
 

@@ -79,7 +79,11 @@ class _SceneCard(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.code = code
         self.ongoing = False
-        self.set_spacing(6)
+        # The card carries no spacing of its own: each pair of lines sets the
+        # gap the design asks for, which differ — twelve below the icon, six
+        # below the title and none below the description, whose leading already
+        # leaves five pixels above the first program.
+        self.set_spacing(0)
         self.set_margin_top(18)
         self.set_margin_bottom(18)
         self.set_margin_start(18)
@@ -89,13 +93,14 @@ class _SceneCard(Gtk.Box):
         self.icon.set_pixel_size(24)
         self.icon.set_halign(Gtk.Align.START)
         self.icon.add_css_class("dimmed")
-        self.icon.set_margin_bottom(6)
+        self.icon.set_margin_bottom(12)
         self.append(self.icon)
 
         title = Gtk.Label(label=name, xalign=0)
         title.add_css_class("heading")
         title.set_wrap(True)
         title.set_hexpand(True)
+        title.set_margin_bottom(6)
         self.append(title)
 
         if description:
@@ -109,7 +114,6 @@ class _SceneCard(Gtk.Box):
 
         self.programs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.programs.set_spacing(6)
-        self.programs.set_margin_top(6)
         self.programs.set_visible(False)
         self.append(self.programs)
 

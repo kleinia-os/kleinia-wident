@@ -98,15 +98,15 @@ def error_description(error) -> str:
 
 
 def inset_action_row(row: Adw.ActionRow) -> None:
-    """Keep the two lines of an action row twelve clear of its edges.
+    """Give the lower line of an action row the twelve of the design.
 
     The padding the style gives a boxed row leaves the ink of the title and of
     the subtitle eleven pixels from the edges, one short of the twelve the
-    design asks for. Two pixels above the row and two under the subtitle line
-    make up the difference; the row keeps the padding of the style itself, so
-    the gap between two rows does not grow.
+    design asks for. Two pixels under the subtitle line raise the lower edge to
+    twelve; the row keeps the padding of the style itself, so the gap between
+    two rows does not grow and a two-line row keeps the height the design
+    draws.
     """
-    row.set_margin_top(2)
     subtitle = row.get_subtitle()
     if not subtitle:
         return

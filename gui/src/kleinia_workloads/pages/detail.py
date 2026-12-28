@@ -167,7 +167,13 @@ class DetailPage(Adw.NavigationPage):
         needs.set_spacing(12)
         needs.append(self.needs_heading)
         needs.append(self.need_strip)
-        self.body.append(needs)
+        # "It needs" and "Evidence" read as one section: the design keeps the
+        # second heading closer to the strip it comments on than two separate
+        # blocks of the page stand to each other.
+        self.summary = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.summary.set_spacing(30)
+        self.summary.append(needs)
+        self.body.append(self.summary)
 
         self.evidence_heading = Gtk.Label(label=_("Evidence"), xalign=0)
         self.evidence_heading.add_css_class("heading")
@@ -182,12 +188,18 @@ class DetailPage(Adw.NavigationPage):
         self.evidence_note.set_wrap(True)
         self.evidence_note.set_hexpand(True)
         self.evidence_list = self._boxed_list()
+        # The design puts the ink of this sentence ten below the heading and
+        # sixteen above the card: the heading and the sentence share a box that
+        # spaces them by four, and that box stands twelve clear of the card.
+        evidence_header = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        evidence_header.set_spacing(4)
+        evidence_header.append(self.evidence_heading)
+        evidence_header.append(self.evidence_note)
         evidence = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        evidence.set_spacing(4)
-        evidence.append(self.evidence_heading)
-        evidence.append(self.evidence_note)
+        evidence.set_spacing(12)
+        evidence.append(evidence_header)
         evidence.append(self.evidence_list)
-        self.body.append(evidence)
+        self.summary.append(evidence)
 
         self.devices_heading = Gtk.Label(label=_("Devices in use"), xalign=0)
         self.devices_heading.add_css_class("heading")
