@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: io.kleinia.Workloads 0.1.0\n"
 "Report-Msgid-Bugs-To: https://kleinia.io/wident/issues\n"
-"POT-Creation-Date: 2026-12-29 00:38+0800\n"
+"POT-Creation-Date: 2026-12-29 01:27+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -278,6 +278,110 @@ msgstr ""
 
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "The window is visible"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Several cores are busy in the background"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Several cores are busy at once"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Almost no disk traffic"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Writing sequentially in bulk"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Reading and writing at random"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Reading and writing heavily in both directions"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "The disks are under pressure"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Streaming data through memory"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Memory use is steady"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Light work that must stay responsive"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Work that must run without delay"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Work that can use several cores"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Compiling, with a core kept free for input"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Background work on a single core"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A long sequential read"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A long sequential write"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A local model is answering"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "An inference engine such as ollama is running"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A game is running through GameMode"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A desktop game is running"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A game launched through UMU"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A game launched by Heroic"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A game launched by Lutris"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A virtual machine is running"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A system agent is working in the background"
+msgstr ""
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "An app agent is working in the background"
 msgstr ""
 
 #: gui/src/kleinia_workloads/catalogue.py

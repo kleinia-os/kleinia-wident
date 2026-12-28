@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: io.kleinia.Workloads 0.1.0\n"
 "Report-Msgid-Bugs-To: https://kleinia.io/wident/issues\n"
-"POT-Creation-Date: 2026-12-29 00:38+0800\n"
+"POT-Creation-Date: 2026-12-29 01:27+0800\n"
 "PO-Revision-Date: 2026-12-28 21:57+0800\n"
 "Last-Translator: The Kleinia Authors\n"
 "Language-Team: Chinese (simplified)\n"
@@ -281,6 +281,110 @@ msgstr "窗口在最前面"
 #: gui/src/kleinia_workloads/catalogue.py
 msgid "The window is visible"
 msgstr "窗口可见"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Several cores are busy in the background"
+msgstr "多个核心正在后台忙碌"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Several cores are busy at once"
+msgstr "多个核心同时忙碌"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Almost no disk traffic"
+msgstr "几乎没有磁盘读写"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Writing sequentially in bulk"
+msgstr "大量连续写入"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Reading and writing at random"
+msgstr "随机读写"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Reading and writing heavily in both directions"
+msgstr "两个方向都在大量读写"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "The disks are under pressure"
+msgstr "磁盘压力很大"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Streaming data through memory"
+msgstr "大量数据经过内存"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Memory use is steady"
+msgstr "内存占用平稳"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Light work that must stay responsive"
+msgstr "需要保持响应的轻量工作"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Work that must run without delay"
+msgstr "必须立即运行的工作"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Work that can use several cores"
+msgstr "可以使用多个核心的工作"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Compiling, with a core kept free for input"
+msgstr "编译，并留出一个核心响应输入"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "Background work on a single core"
+msgstr "在后台单核运行"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A long sequential read"
+msgstr "长时间的连续读取"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A long sequential write"
+msgstr "长时间的连续写入"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A local model is answering"
+msgstr "本地模型正在作答"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "An inference engine such as ollama is running"
+msgstr "ollama 等推理引擎正在运行"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A game is running through GameMode"
+msgstr "游戏通过 GameMode 运行"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A desktop game is running"
+msgstr "桌面游戏正在运行"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A game launched through UMU"
+msgstr "通过 UMU 启动的游戏"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A game launched by Heroic"
+msgstr "由 Heroic 启动的游戏"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A game launched by Lutris"
+msgstr "由 Lutris 启动的游戏"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A virtual machine is running"
+msgstr "虚拟机正在运行"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "A system agent is working in the background"
+msgstr "系统代理正在后台工作"
+
+#: gui/src/kleinia_workloads/catalogue.py
+msgid "An app agent is working in the background"
+msgstr "应用代理正在后台工作"
 
 #: gui/src/kleinia_workloads/catalogue.py
 #, python-brace-format

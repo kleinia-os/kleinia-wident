@@ -2,9 +2,52 @@
 # Copyright (c) 2026 The Kleinia Authors
 """Tests of the vocabulary tables."""
 
+import glob
+import json
+import os
 import unittest
 
 from kleinia_workloads import catalogue, i18n
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+RULES = os.path.join(ROOT, "rules.d")
+
+
+def _rule_ids(node):
+    """Every ``id`` of a rule object below ``node``, in file order.
+
+    A rule object is a mapping that carries both an ``id`` and the rest of
+    its declaration; condition objects carry no id, so descending into the
+    values of an id-bearing mapping and into lists finds the scenarios,
+    profiles, fallbacks and apps of a pack without guessing key names.
+    """
+    found = []
+    if isinstance(node, dict):
+        if isinstance(node.get("id"), str):
+            found.append(node["id"])
+        for key, value in node.items():
+            if key != "id":
+                found.extend(_rule_ids(value))
+    elif isinstance(node, list):
+        for item in node:
+            found.extend(_rule_ids(item))
+    return found
+
+
+def shipped_rule_keys():
+    """The ``<pack id>/<rule id>`` of every rule the shipped packs declare."""
+    keys = set()
+    for path in sorted(glob.glob(os.path.join(RULES, "*.json"))):
+        with open(path, encoding="utf-8") as handle:
+            pack = json.load(handle)
+        pack_id = pack["id"]
+        for name, value in pack.items():
+            if name == "id":
+                continue
+            for rule_id in _rule_ids(value):
+                keys.add("%s/%s" % (pack_id, rule_id))
+    return keys
 
 
 class UpperMessages:
@@ -87,6 +130,20 @@ class CatalogueTest(unittest.TestCase):
             "Build tools such as make, ninja or cargo are running",
         )
         self.assertEqual(catalogue.rule_reason("org.example/rule"), "org.example/rule")
+
+    def test_every_shipped_rule_has_a_reason(self):
+        keys = shipped_rule_keys()
+        self.assertIn("io.kleinia.core/io-none", keys)
+        self.assertIn("io.kleinia.apps.dev/build-tools", keys)
+        for key in sorted(keys):
+            with self.subTest(rule=key):
+                reason = catalogue.rule_reason(key)
+                self.assertNotEqual(
+                    reason, key,
+                    "%s reaches the evidence list as a bare id; add its "
+                    "sentence to catalogue._rule_reasons" % key,
+                )
+                self.assertTrue(reason.strip())
 
     def test_names_follow_the_installed_translation(self):
         i18n.install_translations(UpperMessages())
