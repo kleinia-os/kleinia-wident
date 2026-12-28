@@ -20,11 +20,66 @@ build:
 # end-to-end test of the replay mode on a private bus
 # (tests/e2e-replay.sh prints SKIPPED and exits 0 when no private bus is available),
 # then every recorded trace against the profiles frozen for it, measured
-# against its labels and the pass lines (tests/traces.sh --metrics)
+# against its labels and the pass lines (tests/traces.sh --metrics), then
+# the GUI gate that needs no display (just gui-test)
 test: build
 	CARGO_TARGET_DIR=./build-out/target cargo test
 	tests/e2e-replay.sh
 	tests/traces.sh --metrics
+	just gui-test
+
+# The GUI gate without a display: the unit tests under gui/tests (the UI
+# smoke test skips itself when there is no display), the translation check of
+# gui/locale/po.sh and the interface rule scan, which lives in gui/tests too.
+gui-test:
+	python3 -m unittest discover -s gui/tests -t .
+	bash gui/locale/po.sh check
+
+# The whole GUI suite with a display: the UI smoke tests build real windows,
+# so they need an X server. xvfb-run supplies one; a host that has no Xvfb
+# fails here instead of quietly skipping the interface tests.
+test-gui:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	command -v xvfb-run >/dev/null 2>&1 || {
+		echo "test-gui: xvfb-run not found; the UI tests need a display (install Xvfb)" >&2
+		exit 1
+	}
+	bash gui/locale/po.sh compile
+	KLEINIA_WORKLOADS_LOCALEDIR="$PWD/build-out/locale" GDK_BACKEND=x11 \
+		xvfb-run -a python3 -m unittest discover -s gui/tests -t .
+
+# The screenshot matrix the interface is reviewed on: light and dark, English
+# and Chinese, every mock scenario, the four pages. The launcher's
+# --screenshot opens the window at 1000×700, waits for the first frame and
+# 300 ms more, writes the PNG and exits 0. CI uploads the directory as an
+# artifact.
+screenshots dir="build-out/screenshots":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	[ -f build-out/locale/zh_CN/LC_MESSAGES/io.kleinia.Workloads.mo ] \
+		|| bash gui/locale/po.sh compile
+	launcher=gui/kleinia-workloads
+	if [ -x build-out/kleinia-workloads ]; then
+		launcher=build-out/kleinia-workloads
+	fi
+	mkdir -p "{{dir}}"
+	status=0
+	for theme in light dark; do
+		for locale in en zh_CN; do
+			for scenario in call game build none no-focus rule-error empty down slow; do
+				for page in overview loads scenes rules; do
+					out="{{dir}}/$theme-$locale-$scenario-$page.png"
+					KLEINIA_WORKLOADS_LOCALEDIR="$PWD/build-out/locale" GDK_BACKEND=x11 \
+						xvfb-run -a "$launcher" --mock "$scenario" --open "$page" \
+						--theme "$theme" --locale "$locale" --screenshot "$out" \
+						|| status=1
+				done
+			done
+		done
+	done
+	[ "$status" -eq 0 ] \
+		|| { echo "screenshots: a page did not render (see the errors above)" >&2; exit 1; }
 
 # The live tests of wident-providers touch the real system, so they are
 # run by hand and not with `just test`. Their whole output lands in
@@ -69,12 +124,17 @@ lint-rules: build
 	tests/rules.sh
 	tests/traces.sh --metrics
 
-# Package the daemon, the tool, the unit, the bus policy and the rule packs
-# into an RPM. packaging/install-destdir.sh stages everything under
-# ./build-out/stage/ (fresh each run); dist/nfpm.yaml packs the stage
-# (version is rendered from git into a transient root-level config)
+# Package the daemon, the tool, the unit, the bus policy, the rule packs and
+# the Workloads frontend with its translations into an RPM.
+# packaging/install-destdir.sh stages everything under ./build-out/stage/
+# (fresh each run); dist/nfpm.yaml packs the stage (version is rendered from
+# git into a transient root-level config). The catalog and the polkit action
+# are compiled and merged before staging, so stale local builds never leak
+# into the package.
 package: build
 	rm -rf build-out/stage
+	bash gui/locale/po.sh compile
+	bash gui/locale/po.sh policy
 	DESTDIR="$PWD/build-out/stage" ./packaging/install-destdir.sh
 	sed "s/{{"{{PKG_VERSION}}"}}/{{version}}/" dist/nfpm.yaml > .nfpm.rendered.yaml
 	nfpm pkg -f .nfpm.rendered.yaml -p rpm -t build-out/

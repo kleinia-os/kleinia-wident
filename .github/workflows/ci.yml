@@ -1,6 +1,7 @@
-# CI: build, test and package; the gate for the rule packs; a secret scan.
-# The scenarios in a kleinia image run by hand or nightly, on a self-hosted
-# runner that can reach a guest of that image (tests/vm/run.sh).
+# CI: build, test and package; the gate for the rule packs; the GUI suite and
+# its screenshots; a secret scan. The scenarios in a kleinia image run by hand
+# or nightly, on a self-hosted runner that can reach a guest of that image
+# (tests/vm/run.sh).
 
 name: ci
 on:
@@ -33,7 +34,10 @@ jobs:
           sudo apt-get update
           # libclang-dev: bindgen generates the PipeWire bindings at build time
           # dbus-broker: tests/e2e-replay.sh gets its private bus
-          sudo apt-get install -y libclang-dev libpipewire-0.3-dev pipewire-bin pkg-config dbus-broker
+          # python3-gi + gettext: `just test` ends with the GUI gate (unit
+          # tests, translation check, interface scan); the UI smoke test needs
+          # a display and skips itself here
+          sudo apt-get install -y libclang-dev libpipewire-0.3-dev pipewire-bin pkg-config dbus-broker python3-gi gettext
           curl -fsSL -o just.tgz https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-x86_64-unknown-linux-musl.tar.gz
           tar -xzf just.tgz just && sudo install -m 0755 just /usr/local/bin/just
           curl -fsSL -o nfpm.tgz https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz
@@ -59,6 +63,44 @@ jobs:
         with:
           name: rpms
           path: build-out/*.rpm
+          if-no-files-found: error
+
+
+  # The GUI on the distribution it ships to: the gate without a display, the
+  # whole suite under Xvfb, and the screenshot matrix the interface is
+  # reviewed on. Fedora carries GTK4, libadwaita 1.9, PyGObject and the CJK
+  # fonts the Chinese screenshots need. nodejs is there for the JavaScript
+  # actions, which run inside the container.
+  gui:
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    container:
+      image: registry.fedoraproject.org/fedora:44
+    steps:
+      - name: Install the GUI stack, gettext, Xvfb and what the JavaScript actions need
+        run: |
+          set -eu
+          dnf install -y git tar gzip curl nodejs \
+            python3-gobject python3-pip gtk4 libadwaita adwaita-icon-theme \
+            gettext xorg-x11-server-Xvfb dbus-daemon dbus-tools \
+            google-noto-sans-cjk-fonts
+      - uses: actions/checkout@v4
+      - name: Install just
+        run: |
+          set -eu
+          curl -fsSL -o just.tgz https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-x86_64-unknown-linux-musl.tar.gz
+          tar -xzf just.tgz just && install -m 0755 just /usr/local/bin/just
+      - name: just gui-test (unit tests, translations, interface rules)
+        run: just gui-test
+      - name: xvfb-run -a just test-gui (the whole suite, interface tests included)
+        run: xvfb-run -a just test-gui
+      - name: just screenshots (light and dark, English and Chinese, every scenario)
+        run: just screenshots
+      - name: Upload the screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-screenshots
+          path: build-out/screenshots
           if-no-files-found: error
 
   # A rule pack that is wrong must be refused, here as in the daemon: by the
