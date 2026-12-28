@@ -432,7 +432,7 @@ fn permit(uid: u32, consent: Result<bool, String>) -> zbus::fdo::Result<()> {
 
 /// Asks polkit whether `sender` may reload. `Ok` carries polkit's verdict;
 /// `Err` is why there is none.
-async fn ask_polkit(connection: &zbus::Connection, sender: &str) -> Result<bool, String> {
+pub async fn ask_polkit(connection: &zbus::Connection, sender: &str) -> Result<bool, String> {
     let body = authorization_request(sender);
     let reply = connection
         .call_method(
@@ -451,23 +451,25 @@ async fn ask_polkit(connection: &zbus::Connection, sender: &str) -> Result<bool,
     Ok(authorized)
 }
 
-/// The arguments of `CheckAuthorization`, as polkit spells them: the
-/// subject is the caller's bus name, the details are empty, the flag allows
-/// an interactive prompt, and there is no cancellation id.
-fn authorization_request(
-    sender: &str,
-) -> (
-    HashMap<&str, zbus::zvariant::Value<'_>>,
+/// The arguments of `CheckAuthorization`, in the order and of the types
+/// polkit declares: `((sa{sv})sa{ss}us)`.
+type AuthorizationRequest<'a> = (
+    (&'static str, HashMap<&'static str, Value<'a>>),
     &'static str,
-    HashMap<&str, &str>,
+    HashMap<&'static str, &'static str>,
     u32,
     &'static str,
-) {
-    let mut bus_name: HashMap<&str, zbus::zvariant::Value<'_>> = HashMap::new();
-    bus_name.insert("name", Value::Str(sender.into()));
-    let mut subject: HashMap<&str, zbus::zvariant::Value<'_>> = HashMap::new();
-    subject.insert("system-bus-name", Value::Dict(bus_name.into()));
-    (subject, RELOAD_ACTION, HashMap::new(), 1, "")
+);
+
+/// The arguments of `CheckAuthorization` in the shape polkit declares it,
+/// `((sa{sv})sa{ss}us)`. The subject is a structure: its kind is
+/// `"system-bus-name"` and its details name the caller's bus name under
+/// `"name"`. The action is `RELOAD_ACTION`, the details are empty, the flag
+/// is 1 so that polkit may ask the user, and there is no cancellation id.
+fn authorization_request(sender: &str) -> AuthorizationRequest<'_> {
+    let mut details: HashMap<&str, zbus::zvariant::Value<'_>> = HashMap::new();
+    details.insert("name", Value::Str(sender.into()));
+    (("system-bus-name", details), RELOAD_ACTION, HashMap::new(), 1, "")
 }
 
 /// The figures as the `a{sv}` of `GetStats`.
@@ -627,30 +629,34 @@ mod tests {
 
     #[test]
     fn the_authorization_request_encodes_as_the_signature_polkit_declares() {
-        let body = authorization_request(":1.42");
-        let data = to_bytes_for_signature(
-            Context::new_dbus(LE, 0),
-            "(a{sv}sa{ss}us)",
-            &body,
-        )
-        .expect("the request has the shape CheckAuthorization declares");
-        let (subject, action, details, flags, cancellation): (
-            HashMap<String, Value<'_>>,
+        /// The arguments read back from the wire, in polkit's order.
+        type Answer<'a> = (
+            (String, HashMap<String, Value<'a>>),
             String,
             HashMap<String, String>,
             u32,
             String,
-        ) = data
-            .deserialize_for_signature("(a{sv}sa{ss}us)")
+        );
+        let body = authorization_request(":1.42");
+        let data = to_bytes_for_signature(
+            Context::new_dbus(LE, 0),
+            "((sa{sv})sa{ss}us)",
+            &body,
+        )
+        .expect("the request has the shape CheckAuthorization declares");
+        let ((kind, subject), action, details, flags, cancellation): Answer<'_> = data
+            .deserialize_for_signature("((sa{sv})sa{ss}us)")
             .expect("the request reads back as it was written")
             .0;
+        assert_eq!(kind, "system-bus-name", "the subject says which kind of subject it is");
+        match &subject["name"] {
+            Value::Str(name) => assert_eq!(name.as_str(), ":1.42", "the subject names the caller"),
+            other => panic!("the subject's name is a string, not {other:?}"),
+        }
         assert_eq!(action, RELOAD_ACTION);
         assert_eq!(flags, 1, "the user may be asked");
         assert!(details.is_empty());
         assert!(cancellation.is_empty());
-        assert_eq!(subject.len(), 1, "{subject:?}");
-        let bus_name = &subject["system-bus-name"];
-        assert!(format!("{bus_name}").contains(":1.42"), "{bus_name}");
     }
 
     #[test]
