@@ -221,11 +221,10 @@ class _SceneCell(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL)
         self.set_spacing(6)
         self.set_valign(Gtk.Align.CENTER)
-        self.set_margin_top(6)
         self.set_margin_bottom(4)
         self.dot = ColorDot()
         self.label = Gtk.Label(xalign=0)
-        self.label.set_margin_top(12)
+        self.label.set_margin_top(6)
         self.label.set_margin_bottom(12)
         self.label.set_ellipsize(Pango.EllipsizeMode.END)
         self.append(self.dot)
@@ -353,10 +352,9 @@ class LoadsPage(Page):
         label = Gtk.Label(xalign=0)
         label.set_ellipsize(Pango.EllipsizeMode.END)
         label.set_valign(Gtk.Align.CENTER)
-        label.set_margin_top(12)
+        label.set_margin_top(6)
         label.set_margin_bottom(12)
         holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        holder.set_margin_top(6)
         holder.set_margin_bottom(4)
         holder.append(label)
         item.set_child(holder)
@@ -390,14 +388,9 @@ class LoadsPage(Page):
         label.add_css_class("caption")
         label.add_css_class("dimmed")
         label.set_margin_start(18)
-        label.set_margin_top(12)
+        label.set_margin_top(6)
         label.set_margin_bottom(2)
-        # The title of a group sits sixteen above the first row of the group:
-        # the twelve of the label and four more from the box that holds it.
-        holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        holder.set_margin_top(4)
-        holder.append(label)
-        item.set_child(holder)
+        item.set_child(label)
 
     def _on_table_mapped(self, table: Gtk.ColumnView) -> None:
         self._inset_headers()
@@ -421,13 +414,13 @@ class LoadsPage(Page):
             if isinstance(box, Gtk.Box) and index != last:
                 box.set_margin_start(FIRST_CELL_START - 6 if index == 0 else 0)
                 box.set_margin_end(0)
+                box.set_margin_top(4)
             index += 1
             title = title.get_next_sibling()
 
     def _bind_section_header(self, factory: Gtk.SignalListItemFactory, item) -> None:
         row = item.get_item()
-        label = item.get_child().get_first_child()
-        label.set_label(row.section if row is not None else "")
+        item.get_child().set_label(row.section if row is not None else "")
 
     def _install_shortcuts(self) -> None:
         controller = Gtk.ShortcutController()

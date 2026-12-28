@@ -449,6 +449,31 @@ class DataView(Gtk.Box):
         page.set_vexpand(True)
         return page
 
+    def _tighten_status(self, page: Adw.StatusPage) -> None:
+        """Set the vertical rhythm of a status page to the numbers of the design.
+
+        The style spaces the icon, the title, the description and the button
+        of the page by one step; the design puts the title 36 under the icon,
+        the description 21 under the title and the button 28 under the
+        description, which is four between the lines plus a margin on the
+        lines below the icon.
+        """
+        box = page.get_first_child()
+        if not isinstance(box, Gtk.Box):
+            return
+        box.set_spacing(4)
+        labels = []
+        child = box.get_first_child()
+        while child is not None:
+            if isinstance(child, Gtk.Label):
+                labels.append(child)
+            child = child.get_next_sibling()
+        if len(labels) > 1:
+            labels[-1].set_margin_top(18)
+        button = page.get_child()
+        if button is not None:
+            button.set_margin_top(6)
+
     def _centered_button(self, label: str) -> Gtk.Button:
         button = Gtk.Button(label=label)
         button.add_css_class("pill")
@@ -461,6 +486,7 @@ class DataView(Gtk.Box):
             page = self._status_page("view-grid-symbolic")
             page.set_title(_("Nothing is running yet"))
             page.set_description(_("Programs appear here once they start."))
+            self._tighten_status(page)
             self._empty_page = page
             self._widgets[self.EMPTY] = page
         return self._empty_page
@@ -472,6 +498,7 @@ class DataView(Gtk.Box):
             retry = self._centered_button(_("Retry"))
             retry.connect("clicked", self._on_retry)
             page.set_child(retry)
+            self._tighten_status(page)
             self._error_page = page
             self._error_retry = retry
             self._widgets[self.ERROR] = page
@@ -494,6 +521,7 @@ class DataView(Gtk.Box):
             button = self._centered_button(_("Start Service"))
             button.connect("clicked", self._on_start_service)
             page.set_child(button)
+            self._tighten_status(page)
             self._unavailable_page = page
             self._unavailable_button = button
             self._widgets[self.UNAVAILABLE] = page
@@ -638,7 +666,7 @@ class StatCell(Gtk.Box):
     def __init__(self, caption: str = "") -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.set_hexpand(True)
-        self.set_spacing(6)
+        self.set_spacing(4)
         self.caption_label = Gtk.Label(label=caption, xalign=0)
         self.caption_label.add_css_class("caption")
         self.caption_label.add_css_class("dimmed")

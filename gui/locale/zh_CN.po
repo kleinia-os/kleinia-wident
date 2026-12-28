@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: io.kleinia.Workloads 0.1.0\n"
 "Report-Msgid-Bugs-To: https://kleinia.io/wident/issues\n"
-"POT-Creation-Date: 2026-12-29 00:02+0800\n"
+"POT-Creation-Date: 2026-12-29 00:38+0800\n"
 "PO-Revision-Date: 2026-12-28 21:57+0800\n"
 "Last-Translator: The Kleinia Authors\n"
 "Language-Team: Chinese (simplified)\n"
@@ -582,8 +582,8 @@ msgid_plural "{n} programs are running"
 msgstr[0] "{n} 个程序正在运行"
 
 #: gui/src/kleinia_workloads/pages/overview.py
-msgid "The scheduler manager's Shell extension is not enabled"
-msgstr "调度管理器的 Shell 扩展没有启用"
+msgid "The scheduler manager's Shell extension is not enabled — Workload identification relies on it to know which window is in front"
+msgstr "调度管理器的 Shell 扩展没有启用 — 负载识别靠它得知哪个窗口在最前面"
 
 #: gui/src/kleinia_workloads/pages/overview.py
 msgid "Open Extensions"

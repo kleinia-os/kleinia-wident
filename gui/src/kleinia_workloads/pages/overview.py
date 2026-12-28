@@ -80,7 +80,10 @@ class OverviewPage(Page):
         self.body.append(title_block)
 
         self.focus_banner = Adw.Banner(
-            title=_("The scheduler manager's Shell extension is not enabled"),
+            title=_(
+                "The scheduler manager's Shell extension is not enabled — "
+                "Workload identification relies on it to know which window is in front"
+            ),
             button_label=_("Open Extensions"),
         )
         self.focus_banner.set_revealed(False)

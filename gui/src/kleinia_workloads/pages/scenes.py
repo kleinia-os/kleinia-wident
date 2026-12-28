@@ -89,6 +89,7 @@ class _SceneCard(Gtk.Box):
         self.icon.set_pixel_size(24)
         self.icon.set_halign(Gtk.Align.START)
         self.icon.add_css_class("dimmed")
+        self.icon.set_margin_bottom(6)
         self.append(self.icon)
 
         title = Gtk.Label(label=name, xalign=0)
