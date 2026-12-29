@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 The Kleinia Authors
+#
+# Host-side build outputs stay out of the image build context: without this
+# list the whole of ./build-out and ./target (gigabytes of the host's own
+# cargo and package output, which the image rebuilds anyway) is copied into
+# the builder.
+#
+# .git is deliberately NOT excluded. Justfile takes the package version from
+# `git describe --tags --always`, so a context without the repository would
+# pack every build as 0.1.0 instead of the commit it was made from.
+build-out/
+target/
+.nfpm.rendered.yaml
+__pycache__/
