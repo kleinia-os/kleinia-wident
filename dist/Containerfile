@@ -13,9 +13,10 @@ ARG FEDORA_VERSION=44
 FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS builder
 # clang-devel and pkgconf are for bindgen (the PipeWire bindings);
 # dbus-broker lets tests/e2e-replay.sh run its private bus in-image instead
-# of printing SKIPPED
+# of printing SKIPPED; gettext is msgfmt, which `just package` needs because
+# it compiles the Workloads catalogue with gui/locale/po.sh before staging.
 RUN dnf -y install rustc cargo clang-devel pkgconf-pkg-config pipewire-devel \
-      git dbus-broker findutils && dnf clean all
+      git dbus-broker findutils gettext && dnf clean all
 ARG JUST_VERSION=1.59.0
 ARG NFPM_VERSION=2.49.0
 RUN curl -fsSL -o /tmp/just.tgz \
