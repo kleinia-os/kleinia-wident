@@ -22,20 +22,23 @@ backend's own signals are emitted from whichever thread produced them, so
 the window re-emits them into the main loop too. Delivered callbacks are
 dropped once the window is destroyed.
 
-Refreshing: the only timer is one second long. It calls ``page.tick()``,
+Refreshing: the page timer is one second long. It calls ``page.tick()``,
 which may move relative times and the right edge of the chart but never asks
 the service anything. Everything else is driven by the backend's ``changed``
-signal. Staleness is kept per page, in ``_stale``, keyed by the page name the
-page class carries (``overview``, ``loads``, ``scenes``, ``rules``; the detail
-page under its own key). A ``changed`` marks every page stale and, while the
-window is visible, refreshes the page on top of the stack; that refresh clears
-the mark of that page alone. Every other page keeps its mark, so a page that
-was away for a while still fetches when `show_page` puts it back on top, and
-only then is its mark cleared. The detail page of a program fetches as soon as
-it is pushed, so it arrives with data and its mark dropped. While
-`Gtk.Window:suspended` is set the timer stops and ``changed`` only marks the
-pages; becoming visible again restarts the timer and refreshes the page on
-top. A connection that comes up refreshes every page and clears every mark.
+signal. The sidebar badges follow the subject count through one coalescing
+timeout of ``BADGE_COALESCE_MS``, armed by profile, subject-removed and system
+changes and once after a connection comes up. Staleness is kept per page, in
+``_stale``, keyed by the page name the page class carries (``overview``,
+``loads``, ``scenes``, ``rules``; the detail page under its own key). A
+``changed`` marks every page stale and, while the window is visible, refreshes
+the page on top of the stack; that refresh clears the mark of that page alone.
+Every other page keeps its mark, so a page that was away for a while still
+fetches when `show_page` puts it back on top, and only then is its mark
+cleared. The detail page of a program fetches as soon as it is pushed, so it
+arrives with data and its mark dropped. While `Gtk.Window:suspended` is set
+the timer stops and ``changed`` only marks the pages; becoming visible again
+restarts the timer and refreshes the page on top. A connection that comes up
+refreshes every page and clears every mark.
 """
 
 from __future__ import annotations
@@ -68,6 +71,7 @@ APP_ID = "io.kleinia.Workloads"
 VERSION = "0.1.0"
 SIDEBAR_WIDTH = 220
 BADGE_HEIGHT = 16
+BADGE_COALESCE_MS = 300
 PAGE_CLASSES = (OverviewPage, LoadsPage, ScenesPage, RulesPage)
 
 
@@ -162,6 +166,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._alive = True
         self._stale: set[str] = set()
         self._timer_id = 0
+        self._badge_refresh_id: int | None = None
         self._page_index = 0
         self._pages: list = []
         self._nav_pages: list[Adw.NavigationPage] = []
@@ -479,6 +484,40 @@ class MainWindow(Adw.ApplicationWindow):
         """
         self.run_worker(self.backend.system_state, self._apply_badges, None)
 
+    def _schedule_badge_refresh(self) -> None:
+        """Refresh the badges once, shortly after a change of the subject set.
+
+        The loads badge shows how many subjects the service tracks. The
+        service never announces a change of that number: it reports profile
+        changes per subject, removals as they happen and system changes for
+        focus, dominant, source status and rule packs. A daemon that has just
+        taken its bus name enumerates its subjects only afterwards, so the
+        count read at the moment the connection comes up can still be zero.
+        Every profile change, subject removal and system change hence
+        schedules a refresh; while such a burst lasts, one refresh runs per
+        `BADGE_COALESCE_MS` at most, so the count follows the service without
+        one `GetSystemState` call per change.
+        """
+        if self._badge_refresh_id is not None:
+            return
+        self._badge_refresh_id = GLib.timeout_add(
+            BADGE_COALESCE_MS, self._on_badge_refresh_timeout
+        )
+
+    def _on_badge_refresh_timeout(self) -> bool:
+        self._badge_refresh_id = None
+        if not self._alive:
+            return GLib.SOURCE_REMOVE
+        self._refresh_badges()
+        return GLib.SOURCE_REMOVE
+
+    def _cancel_badge_refresh(self) -> None:
+        """Drop the pending badge refresh, if there is one."""
+        if self._badge_refresh_id is None:
+            return
+        GLib.source_remove(self._badge_refresh_id)
+        self._badge_refresh_id = None
+
     def _apply_badges(self, state) -> None:
         rejected = sum(
             1
@@ -504,6 +543,7 @@ class MainWindow(Adw.ApplicationWindow):
     def _apply_connection(self, state: str) -> bool:
         if not self._alive:
             return False
+        self._cancel_badge_refresh()
         self.connection = state
         for page in self._pages:
             page.on_connection(state)
@@ -511,6 +551,7 @@ class MainWindow(Adw.ApplicationWindow):
             self._detail_page.on_connection(state)
         if state == "connected":
             self._refresh_badges()
+            self._schedule_badge_refresh()
             for page in self._pages:
                 page.refresh()
             if self._detail_page is not None:
@@ -530,8 +571,8 @@ class MainWindow(Adw.ApplicationWindow):
     def _apply_changed(self, kind: str, unit) -> bool:
         if not self._alive:
             return False
-        if kind == "system":
-            self._refresh_badges()
+        if kind in ("system", "profile", "subject-removed"):
+            self._schedule_badge_refresh()
         self.dispatch_changed(kind, unit)
         return False
 
@@ -631,4 +672,5 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self._alive = False
         self._stop_timer()
+        self._cancel_badge_refresh()
         self.backend.stop()
