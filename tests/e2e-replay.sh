@@ -10,7 +10,12 @@
 #
 # A private bus is taken from the first of these that works:
 #   1. dbus-broker-launch         socket-activated, on a socket of ours
-#   2. python3 Gio.TestDBus       a session bus GLib starts
+#   2. python3 Gio.TestDBus       a session bus GLib starts, which is a
+#                                 dbus-daemon of its own
+# dbus-broker-launch opens the systemd journal as it starts, so on a machine
+# with no journal socket (a container without systemd) it dies at once. The
+# script then starts the bus with Gio.TestDBus and prints which one it took,
+# so that the fallback is never mistaken for the broker having worked.
 # If neither is there the script prints SKIPPED and exits 0.
 #
 # The trace is tests/traces/s2-build: a build in a login session, labelled.
