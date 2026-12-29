@@ -10,13 +10,15 @@ colour scheme, ``--dbus-address`` points the real backend at another bus and
 ``--version`` prints the version.
 
 ``--screenshot FILE`` opens the window at its default 1000×700, waits for the
-first frame and 300 ms more, renders the widget tree with
-`Gtk.WidgetPaintable` and `Gsk.Renderer.render_texture`, writes the PNG and
-quits. ``--size WIDTHxHEIGHT`` gives that window another size, so the narrow
-layouts and the minimum window can be captured; it belongs to
-``--screenshot`` and is rejected without it. A screenshot needs a display
-(CI and the screenshot matrix use Xvfb); the theme defaults to light so a run
-without ``--theme`` is still deterministic.
+first frames, renders the widget tree with `Gtk.WidgetPaintable` and
+`Gsk.Renderer.render_texture`, writes the PNG and quits. The snapshot is
+taken again every frame while the widget tree has no node to render, and the
+run gives up with the reason on the error stream after 10 s. ``--size
+WIDTHxHEIGHT`` gives that window another size, so the narrow layouts and the
+minimum window can be captured; it belongs to ``--screenshot`` and is
+rejected without it. A screenshot needs a display (CI and the screenshot
+matrix use Xvfb); the theme defaults to light so a run without ``--theme`` is
+still deterministic.
 
 The application is `NON_UNIQUE`, so several instances can run side by side in
 a test, and it handles the command line itself, because the options have to
@@ -42,9 +44,20 @@ from .backend import DBusBackend, MockBackend
 from .i18n import _
 from .window import APP_ID, PAGE_CLASSES, VERSION, MainWindow
 
-__all__ = ["SCREENSHOT_DELAY_MS", "WorkloadsApp", "main"]
+__all__ = [
+    "SCREENSHOT_DELAY_MS",
+    "SCREENSHOT_RETRY_MS",
+    "SCREENSHOT_TIMEOUT_MS",
+    "WorkloadsApp",
+    "main",
+]
 
+# How long after the window is presented the first snapshot is taken, how
+# often that snapshot is taken again while it has no node, and how long the
+# wait for a rendered frame may last before the run gives up.
 SCREENSHOT_DELAY_MS = 600
+SCREENSHOT_RETRY_MS = 16
+SCREENSHOT_TIMEOUT_MS = 10_000
 DEFAULT_WIDTH = 1000
 DEFAULT_HEIGHT = 700
 
@@ -67,6 +80,7 @@ class WorkloadsApp(Adw.Application):
         self._dbus_address: str | None = None
         self._width: int = DEFAULT_WIDTH
         self._height: int = DEFAULT_HEIGHT
+        self._screenshot_deadline_ms: int | None = None
         self._add_options()
 
     def _add_options(self) -> None:
@@ -223,6 +237,18 @@ class WorkloadsApp(Adw.Application):
             GLib.timeout_add(SCREENSHOT_DELAY_MS, self._capture)
 
     def _capture(self) -> bool:
+        """Write the PNG of the window once it has a rendered frame.
+
+        `Gtk.WidgetPaintable.snapshot` can hand back a widget tree with
+        nothing in it — `Gtk.Snapshot.to_node()` returns `None` — while the
+        window is still being allocated, which a fresh window under Xvfb
+        hits. Rendering that node raises "Argument 1 does not allow None as
+        a value", so the snapshot is taken again every frame until it has a
+        node. If the window has produced none within `SCREENSHOT_TIMEOUT_MS`
+        of the first attempt, the run prints why, sets `screenshot_ok` to
+        False (the process then exits 1) and quits. An empty PNG is never
+        written and a missing frame is never passed off as a success.
+        """
         window = self.window
         path = self._screenshot
         if window is None or path is None:
@@ -236,6 +262,8 @@ class WorkloadsApp(Adw.Application):
             snapshot = Gtk.Snapshot()
             paintable.snapshot(snapshot, width, height)
             node = snapshot.to_node()
+            if node is None:
+                return self._wait_for_frame()
             native = window.get_native()
             if native is None:
                 raise RuntimeError("the window has no surface yet")
@@ -248,6 +276,24 @@ class WorkloadsApp(Adw.Application):
         else:
             self.screenshot_ok = True
         self.quit()
+        return False
+
+    def _wait_for_frame(self) -> bool:
+        """Take another snapshot one frame later, or give up on the timeout."""
+        now_ms = GLib.get_monotonic_time() // 1000
+        if self._screenshot_deadline_ms is None:
+            self._screenshot_deadline_ms = now_ms + SCREENSHOT_TIMEOUT_MS
+        elif now_ms >= self._screenshot_deadline_ms:
+            print(
+                f"kleinia-workloads: cannot write {self._screenshot}: "
+                f"the window rendered no frame within "
+                f"{SCREENSHOT_TIMEOUT_MS // 1000} s (the snapshot has no node)",
+                file=sys.stderr,
+            )
+            self.screenshot_ok = False
+            self.quit()
+            return False
+        GLib.timeout_add(SCREENSHOT_RETRY_MS, self._capture)
         return False
 
 
