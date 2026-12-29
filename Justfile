@@ -45,9 +45,16 @@ test-gui:
 		echo "test-gui: xvfb-run not found; the UI tests need a display (install Xvfb)" >&2
 		exit 1
 	}
+	# xvfb-run starts Xvfb with a screen size of its own, and that default
+	# is the distribution's: 640x480 on Fedora, 1280x1024 on Debian and
+	# Ubuntu. The tests grow the window to 1200x800 and open the 1000x700
+	# screenshot window; on a 640x480 screen the window is clamped and the
+	# geometry assertions fail for no reason of the interface's. So the
+	# screen is named here, with room to spare over both.
+	screen="-screen 0 1600x1200x24"
 	bash gui/locale/po.sh compile
 	KLEINIA_WORKLOADS_LOCALEDIR="$PWD/build-out/locale" GDK_BACKEND=x11 \
-		xvfb-run -a python3 -m unittest discover -s gui/tests -t .
+		xvfb-run -a -s "$screen" python3 -m unittest discover -s gui/tests -t .
 
 # The screenshot matrix the interface is reviewed on: light and dark, English
 # and Chinese, every mock scenario, the four pages. The launcher's
@@ -63,6 +70,11 @@ screenshots dir="build-out/screenshots":
 	if [ -x build-out/kleinia-workloads ]; then
 		launcher=build-out/kleinia-workloads
 	fi
+	# Same screen as in test-gui, and for the same reason: the launcher
+	# opens the window at 1000x700, and xvfb-run's default screen is the
+	# distribution's (640x480 on Fedora), which would clamp every shot to
+	# the screen and write 640x480 PNGs in place of the 1000x700 ones.
+	screen="-screen 0 1600x1200x24"
 	mkdir -p "{{dir}}"
 	status=0
 	for theme in light dark; do
@@ -71,7 +83,7 @@ screenshots dir="build-out/screenshots":
 				for page in overview loads scenes rules; do
 					out="{{dir}}/$theme-$locale-$scenario-$page.png"
 					KLEINIA_WORKLOADS_LOCALEDIR="$PWD/build-out/locale" GDK_BACKEND=x11 \
-						xvfb-run -a "$launcher" --mock "$scenario" --open "$page" \
+						xvfb-run -a -s "$screen" "$launcher" --mock "$scenario" --open "$page" \
 						--theme "$theme" --locale "$locale" --screenshot "$out" \
 						|| status=1
 				done
