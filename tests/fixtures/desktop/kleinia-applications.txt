@@ -73,11 +73,11 @@ org.gnome.Nautilus
 org.gnome.OnlineAccounts.OAuth2
 org.gnome.Papers-previewer
 org.gnome.Ptyxis
+org.gnome.Resources
 org.gnome.Settings
 org.gnome.Shell.Extensions
 org.gnome.Shell.PortalHelper
 org.gnome.Software
-org.gnome.SystemMonitor
 org.gnome.Tecla
 org.gnome.Yelp
 org.gnome.evolution-data-server.OAuth2-handler
