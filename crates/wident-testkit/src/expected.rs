@@ -321,6 +321,8 @@ mod tests {
             scenario: None,
             stable_ms: 10,
             evidence: Vec::new(),
+            revision: 1,
+            cgroup: Some("/sys/fs/cgroup/system.slice/a.scope".to_owned()),
         }
     }
 

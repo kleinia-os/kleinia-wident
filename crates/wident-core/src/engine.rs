@@ -53,7 +53,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use wident_model::{
@@ -81,6 +81,12 @@ const INSPECT_RETRY_US: u64 = 1_000_000;
 /// The resources a subject's pressure triggers watch, in the order the
 /// triggers are armed.
 const RESOURCES: [Resource; 3] = [Resource::Cpu, Resource::Memory, Resource::Io];
+
+/// Where the cgroup v2 filesystem is mounted when no driver says otherwise.
+/// A live daemon reads the mount point from the mount table and hands it in
+/// with [`Inner::set_cgroup_root`]; a replay of a trace has no mount table
+/// and reports the path every distribution mounts cgroup2 on.
+const STANDARD_CGROUP_ROOT: &str = "/sys/fs/cgroup";
 
 /// The least delay a timer is given, in microseconds from the moment it
 /// is armed. The clock is monotonic, but two moments may share one
@@ -1361,12 +1367,45 @@ pub(crate) struct Inner {
     system: SystemScenario,
     /// What matching the rule set has cost so far. Only added to.
     tallies: Tallies,
+    /// Number of changes published since the core was created; every
+    /// `ProfileChanged` and `SystemChanged` it produces carries it with one
+    /// more. See [`Profile::revision`].
+    revision: u64,
+    /// Where the cgroup v2 filesystem is mounted, which the profile of a
+    /// subject prefixes its cgroup path with. The driver reads it from the
+    /// mount table; see [`Inner::set_cgroup_root`].
+    cgroup_root: PathBuf,
 }
 
 impl Inner {
     /// An engine that has seen no input.
     pub(crate) fn new() -> Self {
-        Self::default()
+        Self {
+            cgroup_root: PathBuf::from(STANDARD_CGROUP_ROOT),
+            ..Self::default()
+        }
+    }
+
+    /// Where the cgroup v2 filesystem is mounted, until the driver says
+    /// otherwise: the mount point the distribution's kernel mounts it on.
+    /// A trace carries cgroup paths and no mount table, so a replay keeps
+    /// this one; the daemon replaces it with what `/proc/self/mountinfo`
+    /// answers.
+    pub(crate) fn set_cgroup_root(&mut self, root: PathBuf) {
+        self.cgroup_root = root;
+    }
+
+    /// The number of changes published so far; see [`Profile::revision`].
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Reports one published change and moves the counter forward, so that
+    /// the change carries the number of changes up to and including it; see
+    /// [`Profile::revision`].
+    fn publish(&mut self, change: Output, out: &mut Vec<Output>) {
+        self.revision = self.revision.saturating_add(1);
+        out.push(change);
     }
 
     /// Hands the core the applications of executables. From then on a
@@ -1512,7 +1551,7 @@ impl Inner {
         self.arm_pending(rules);
         self.refresh_system(rules, &mut out);
         if out.last() != Some(&Output::SystemChanged) {
-            out.push(Output::SystemChanged);
+            self.publish(Output::SystemChanged, &mut out);
         }
         out
     }
@@ -1643,7 +1682,19 @@ impl Inner {
             scenario: subject.lanes.scenario.value().cloned(),
             stable_ms: ms(now.saturating_sub(subject.key_since)),
             evidence: evidence_of(subject),
+            revision: self.revision,
+            cgroup: Some(self.cgroup_path(&subject.cgroup)),
         })
+    }
+
+    /// The absolute path of a cgroup, as a profile carries it: the mount
+    /// point of the cgroup v2 filesystem joined with the path systemd
+    /// reports for the unit.
+    fn cgroup_path(&self, cgroup: &str) -> String {
+        self.cgroup_root
+            .join(cgroup.trim_start_matches('/'))
+            .to_string_lossy()
+            .into_owned()
     }
 
     /// The system-wide state as of `now_us`.
@@ -1675,6 +1726,7 @@ impl Inner {
                 rejected: Vec::new(),
                 builtin_only: rules.builtin_only(),
             },
+            revision: self.revision,
         }
     }
 
@@ -2879,7 +2931,7 @@ impl Inner {
             subject.key = Some(key);
             subject.key_since = now;
             let unit = subject.id.clone();
-            out.push(Output::ProfileChanged { unit });
+            self.publish(Output::ProfileChanged { unit }, out);
         }
     }
 
@@ -2935,7 +2987,7 @@ impl Inner {
         if changed {
             self.system.announced = Announced { dominant, focus };
             self.system.dirty = false;
-            out.push(Output::SystemChanged);
+            self.publish(Output::SystemChanged, out);
         }
     }
 }

@@ -38,9 +38,9 @@ kind the window reacts to; parsing the JSON of a reply is left to `model`,
 so a schema mismatch surfaces as `ModelError` and not as a transport error.
 
 `MockBackend` serves the scenes of the design prototype in-process. Its
-data obeys schema 2 exactly, it has the same signals and the same errors,
-and every call sleeps for the configured delay, which is what the ``slow``
-scenario uses to exercise the loading states.
+data has the shape of the daemon's replies, it has the same signals and the
+same errors, and every call sleeps for the configured delay, which is what
+the ``slow`` scenario uses to exercise the loading states.
 """
 
 from __future__ import annotations

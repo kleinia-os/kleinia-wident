@@ -1175,6 +1175,10 @@ pub fn run(options: Options) -> Result<(), RuntimeError> {
     let appstream = Arc::new(AppStreamIndex::open(&options.appstream_catalog_dirs(), meter.clone()));
     report_appstream(&appstream);
     lock(&core.engine).set_applications(applications_of(appstream));
+    // The profile of a subject names its cgroup with the mount point of the
+    // cgroup v2 filesystem, which is where the daemon reads the counters of
+    // that cgroup from as well.
+    lock(&core.engine).set_cgroup_root(cgroup_root.path().to_path_buf());
     let shared = Arc::new(Shared::new(
         core,
         queue,
@@ -1257,6 +1261,7 @@ mod tests {
     fn shared() -> Arc<Shared> {
         let core = core(&[], 0).expect("the built-in rule pack is complete");
         let cgroup_root = cgroup::locate_root(&core.meter).expect("the cgroup v2 filesystem");
+        lock(&core.engine).set_cgroup_root(cgroup_root.path().to_path_buf());
         let pidfds = PidfdWatch::new().expect("pid file descriptors can be watched");
         let queue = Arc::new(Queue::new().expect("the event queue"));
         Arc::new(Shared::new(core, queue, pidfds, cgroup_root, Vec::new(), false, None, None, Vec::new()))
@@ -1357,6 +1362,7 @@ mod tests {
             history: history::Log::new(Arc::new(WallClock)),
         });
         let cgroup_root = cgroup::locate_root(&core.meter).expect("the cgroup v2 filesystem");
+        lock(&core.engine).set_cgroup_root(cgroup_root.path().to_path_buf());
         let pidfds = PidfdWatch::new().expect("pid file descriptors can be watched");
         let queue = Arc::new(Queue::new().expect("the event queue"));
         Arc::new(Shared::new(core, queue, pidfds, cgroup_root, Vec::new(), false, None, None, Vec::new()))

@@ -4,7 +4,7 @@
 
 Every class here mirrors one JSON object of the daemon's wire format; the
 attribute names are the JSON keys and the tuple order is the order the
-daemon serialises. The parsers reject anything that is not schema 2 with
+daemon serialises. The parsers reject anything that is not schema 3 with
 `ModelError`, so a newer daemon shows up as an error in the window rather
 than as silently missing data.
 
@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Mapping
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 __all__ = [
     "SCHEMA_VERSION",

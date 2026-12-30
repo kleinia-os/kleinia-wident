@@ -57,8 +57,10 @@ pub use subject::Manager;
 /// state and the rule-pack format. It is bumped whenever an axis vocabulary,
 /// a profile key or a merge rule changes in a way consumers must notice.
 ///
-/// Version 2 added `ListScenarios` to the daemon's interface.
-pub const SCHEMA_VERSION: u32 = 2;
+/// Version 2 added `ListScenarios` to the daemon's interface. Version 3
+/// added the change counter `revision` to the profile and to the system
+/// state, and the subject's `cgroup` path to the profile.
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// A vocabulary whose values are part of the consumer contract.
 ///
@@ -460,6 +462,28 @@ pub struct Profile {
     pub stable_ms: u64,
     /// Rules behind the current values, most significant first.
     pub evidence: Vec<Evidence>,
+    /// Value of the daemon's change counter when this profile was produced.
+    ///
+    /// The counter stands for one change of what the daemon publishes about
+    /// this subject, and it only ever moves forward within one run of the
+    /// daemon: the first change it publishes carries 1, the next 2, and so
+    /// on. A consumer keeps the highest number it has seen per subject and
+    /// drops anything below it, which is how a full snapshot read over the
+    /// bus cannot overwrite a change that came after it.
+    ///
+    /// It counts what the daemon published, not what is true of the system,
+    /// so it starts again at 1 when the daemon restarts. A consumer that
+    /// tracks the owner of the bus name `io.kleinia.Wident` clears what it
+    /// remembers when the name changes hands.
+    pub revision: u64,
+    /// Absolute path of the cgroup the subject owns, with the mount point of
+    /// the cgroup v2 filesystem as its prefix, as in
+    /// `/sys/fs/cgroup/user.slice/user-1000.slice/session-2.scope`. This is
+    /// the form the schedmgr loaders take a cgroup in, so a consumer may
+    /// hand it on without a translation of its own. It is `null` for a
+    /// profile resolved without a running subject ([`Profile::unit`] is
+    /// empty then).
+    pub cgroup: Option<String>,
 }
 
 /// State of one signal source.
@@ -527,6 +551,13 @@ pub struct SystemState {
     pub sources: BTreeMap<String, SourceStatus>,
     /// Rule packs in effect.
     pub rules: RuleStatus,
+    /// Value of the daemon's change counter when this state was computed,
+    /// with the meaning it has in [`Profile::revision`]: it counts the
+    /// changes the daemon has published since it started, the first of them
+    /// carrying 1, and it moves forward only. A state computed on demand is
+    /// stamped with the counter as it stands then, so it is never below the
+    /// `revision` of a `SystemChanged` that came before it.
+    pub revision: u64,
 }
 
 /// The scenario that drives system-wide policy.
@@ -779,7 +810,9 @@ mod tests {
             "devices": {"gpu": null, "audio": null},
             "scenario": null,
             "stable_ms": 900,
-            "evidence": []
+            "evidence": [],
+            "revision": 7,
+            "cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/app-gnome-org.gnome.Nautilus-4242.scope"
         })
     }
 
@@ -796,7 +829,7 @@ mod tests {
         let keys: Vec<&str> = object.keys().map(String::as_str).collect();
         assert_eq!(
             keys,
-            ["attention", "axes", "devices", "evidence", "identity", "scenario", "schema", "stable_ms", "unit"],
+            ["attention", "axes", "cgroup", "devices", "evidence", "identity", "revision", "scenario", "schema", "stable_ms", "unit"],
             "serde_json emits object keys in sorted order; the set is the contract"
         );
     }

@@ -75,7 +75,7 @@ PATH = "/io/kleinia/Wident"
 IFACE = "io.kleinia.Classify1"
 
 PROFILE = {
-    "schema": 2,
+    "schema": 3,
     "unit": "app-a.scope",
     "identity": {
         "launch": "user-app",
@@ -103,7 +103,7 @@ PROFILE = {
 }
 
 SYSTEM = {
-    "schema": 2,
+    "schema": 3,
     "dominant": None,
     "focus": None,
     "subjects": 2,
@@ -113,7 +113,7 @@ SYSTEM = {
 }
 
 HISTORY = {
-    "schema": 2,
+    "schema": 3,
     "window_ms": 3600000,
     "now_ms": 1766931600000,
     "truncated": False,
@@ -536,7 +536,7 @@ class DBusBackendTest(unittest.TestCase):
     def test_calls_are_parsed(self):
         self.assertEqual(self.instance.subjects(), ["app-a.scope", "app-b.scope"])
         profile = self.instance.profile("app-a.scope")
-        self.assertEqual(profile.schema, 2)
+        self.assertEqual(profile.schema, 3)
         self.assertEqual(profile.unit, "app-a.scope")
         state = self.instance.system_state()
         self.assertEqual(state.subjects, 2)
@@ -548,7 +548,7 @@ class DBusBackendTest(unittest.TestCase):
         resolved = self.instance.resolve({"comm": "cargo"})
         self.assertEqual(resolved.unit, "app-a.scope")
         history = self.instance.history()
-        self.assertEqual(history.schema, 2)
+        self.assertEqual(history.schema, 3)
         self.assertEqual(history.window_ms, 3_600_000)
         self.assertEqual(history.subjects, ())
 
@@ -588,7 +588,7 @@ class DBusBackendTest(unittest.TestCase):
             self.instance.history()
         self.assertEqual(caught.exception.kind, "denied")
         self.command("history-allow")
-        self.assertEqual(self.instance.history().schema, 2)
+        self.assertEqual(self.instance.history().schema, 3)
 
     def test_unknown_subject_is_invalid(self):
         with self.assertRaises(backend.BackendError) as caught:

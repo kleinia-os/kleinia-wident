@@ -5,7 +5,7 @@
 
 mod support;
 
-use support::{axis, changed, id, key_values, rules, system_changes, task, task_seen, unit_appeared, Driver, MS};
+use support::{axis, changed, id, key_values, revision, rules, system_changes, task, task_seen, unit_appeared, Driver, MS};
 use wident_core::{Counts, Engine, Output};
 use wident_model::{
     AgentClass, Attention, AttentionState, AxisState, Axes, CpuNeed, Devices, Event, Evidence, EvidenceKind,
@@ -72,6 +72,15 @@ fn resolve_reads_the_name_rules_and_nothing_else() {
     );
     assert_eq!(profile.scenario.as_deref(), Some("game"), "the scenario is the rule's");
     assert_eq!(profile.stable_ms, 0);
+    assert_eq!(
+        profile.cgroup, None,
+        "the view names no running subject, so there is no cgroup to publish"
+    );
+    assert_eq!(
+        profile.revision,
+        engine.system_state(0).revision,
+        "a lookup carries the change counter as it stands"
+    );
     assert_eq!(
         profile.evidence,
         [Evidence {
@@ -177,6 +186,76 @@ fn resolve_cuts_the_lists_like_a_profile_does() {
     assert_eq!(profile.identity.exe_count, 20);
     assert_eq!(profile.identity.names[0], "worker-00");
     assert_eq!(profile.identity.names[15], "worker-15");
+}
+
+#[test]
+fn a_subject_profile_names_its_cgroup_under_the_mount_point_of_cgroup2() {
+    let mut driver = Driver::new();
+    driver.feed(0, unit_appeared(SYSTEM, SESSION, SESSION_CGROUP));
+    driver.advance(200);
+    assert_eq!(
+        driver.profile(SESSION)["cgroup"],
+        "/sys/fs/cgroup/user.slice/user-1000.slice/session-2.scope",
+        "the absolute path the schedmgr loaders take, prefixed with the mount point of cgroup2"
+    );
+
+    // A machine that mounts cgroup2 elsewhere is answered for with its own
+    // mount point, which is the one its counters are read from.
+    driver.engine.set_cgroup_root(std::path::PathBuf::from("/mnt/cgroup2"));
+    assert_eq!(
+        driver.profile(SESSION)["cgroup"],
+        "/mnt/cgroup2/user.slice/user-1000.slice/session-2.scope"
+    );
+}
+
+#[test]
+fn the_change_counter_only_moves_forward() {
+    let mut driver = Driver::new();
+    driver.feed(0, unit_appeared(SYSTEM, SESSION, SESSION_CGROUP));
+    let first = revision(&driver.profile(SESSION));
+    assert!(first >= 1, "the profile of a subject that was announced carries a change");
+    assert_eq!(
+        revision(&driver.profile(SESSION)),
+        first,
+        "reading the profile again is not a change"
+    );
+
+    // A task that makes the subject another one changes what is published.
+    let outputs = driver.feed(1, task_seen(5001, 7, "make", SESSION_CGROUP));
+    driver.advance(200);
+    assert_eq!(changed(&outputs), [SESSION], "the profile was announced anew");
+    let after_task = revision(&driver.profile(SESSION));
+    assert!(
+        after_task > first,
+        "the change after {first} carries a number above it, not {after_task}"
+    );
+}
+
+#[test]
+fn the_system_state_carries_the_change_counter_of_the_moment_it_was_computed() {
+    const USER: Manager = Manager::User(1000);
+    let game = "app-gnome-cs2-4242.scope";
+    let cgroup = format!("/user.slice/user-1000.slice/user@1000.service/app.slice/{game}");
+    let mut driver = Driver::new();
+    driver.feed(0, unit_appeared(USER, game, &cgroup));
+    driver.feed(1, task(4242, 9, "cs2", Some("/games/cs2"), &cgroup, &[("SteamAppId", "730")], None));
+    driver.feed(100, support::focus(1000, 4242, true));
+    driver.advance(2000);
+    let before = revision(&driver.state(2000));
+
+    // The scenario of the focused subject becomes the dominant one once it
+    // has dwelt long enough: that is a `SystemChanged`.
+    let outputs = driver.advance(3100);
+    assert_eq!(system_changes(&outputs), 1);
+    let announced = revision(&driver.state(3100));
+    assert!(
+        announced > before,
+        "the state after the change carries a number above {before}, not {announced}"
+    );
+    assert!(
+        revision(&driver.state(9000)) >= announced,
+        "a state asked for later is never below the change that came before it"
+    );
 }
 
 #[test]

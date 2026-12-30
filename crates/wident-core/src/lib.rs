@@ -49,6 +49,7 @@
 //! the state of an idle system.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use wident_model::{
     key, AgentClass, Attention, AttentionState, AxisState, Axes, Command, Devices, Event, Evidence,
@@ -136,6 +137,16 @@ impl Engine {
         self.inner.set_applications(applications);
     }
 
+    /// Tells the core where the cgroup v2 filesystem is mounted. Every
+    /// profile it publishes carries the subject's cgroup with that mount
+    /// point as its prefix; see [`Profile::cgroup`]. The driver reads it
+    /// from the mount table of the running system, and a core that is never
+    /// told, which is what a replay of a trace is, reports the path every
+    /// distribution mounts cgroup2 on.
+    pub fn set_cgroup_root(&mut self, root: PathBuf) {
+        self.inner.set_cgroup_root(root);
+    }
+
     /// The rule set in effect.
     pub fn rules(&self) -> &RuleSet {
         &self.rules
@@ -195,7 +206,10 @@ impl Engine {
 
     /// Evaluates the name rules against a view built by the caller, without
     /// runtime evidence: every lane comes from the name rule that matches,
-    /// or stays unknown. Used by the `Resolve` method.
+    /// or stays unknown. Used by the `Resolve` method. The profile it
+    /// returns names no subject and therefore no cgroup, and carries the
+    /// change counter as it stands, which is that of the last change the
+    /// core published.
     pub fn resolve(&self, view: &View) -> Profile {
         /// One axis of a lookup: the need the name rule declares, or unknown.
         fn resolved<T: Copy>(need: Option<T>, source: Option<&Hit>) -> AxisState<T> {
@@ -280,6 +294,8 @@ impl Engine {
             scenario: source.and_then(|hit| hit.scenario.clone()),
             stable_ms: 0,
             evidence,
+            revision: self.inner.revision(),
+            cgroup: None,
         }
     }
 

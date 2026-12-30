@@ -74,7 +74,7 @@ class StartTest(unittest.TestCase):
                 for unit in units:
                     profile = instance.profile(unit)
                     self.assertEqual(profile.unit, unit)
-                    self.assertEqual(profile.schema, 2)
+                    self.assertEqual(profile.schema, 3)
                     self.assertIn(
                         profile.axes.cpu.value,
                         {None, "interactive", "throughput", "background", "idle"},
@@ -240,7 +240,7 @@ class ResolveTest(unittest.TestCase):
     def test_desktop_id_alone_is_not_a_scenario(self):
         profile = self.resolve({"desktop_id": "org.gnome.Console"})
         self.assertIsNone(profile.scenario)
-        self.assertEqual(profile.schema, 2)
+        self.assertEqual(profile.schema, 3)
 
 
 if __name__ == "__main__":

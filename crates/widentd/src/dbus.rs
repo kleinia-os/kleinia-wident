@@ -675,7 +675,7 @@ mod tests {
 
     #[test]
     fn the_interface_version_follows_the_schema_version() {
-        assert_eq!(SCHEMA_VERSION, 2, "ListScenarios is part of version 2");
+        assert_eq!(SCHEMA_VERSION, 3, "revision and cgroup are part of version 3");
         assert_eq!(interface(RuleSet::builtin().0).schema_version(), SCHEMA_VERSION);
     }
 

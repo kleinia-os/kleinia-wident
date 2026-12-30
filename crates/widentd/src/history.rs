@@ -489,6 +489,8 @@ mod tests {
             scenario: scenario.map(str::to_owned),
             stable_ms: 0,
             evidence: Vec::new(),
+            revision: 1,
+            cgroup: None,
         }
     }
 
@@ -510,6 +512,7 @@ mod tests {
                 rejected: Vec::new(),
                 builtin_only: true,
             },
+            revision: 1,
         }
     }
 
@@ -803,7 +806,7 @@ mod tests {
         let history = log.history(3_600_000);
         let text = serde_json::to_string(&history).expect("the history encodes");
         assert!(
-            text.starts_with("{\"schema\":2,\"window_ms\":3600000,\"now_ms\":1060000,\"truncated\":false,\"system\":["),
+            text.starts_with("{\"schema\":3,\"window_ms\":3600000,\"now_ms\":1060000,\"truncated\":false,\"system\":["),
             "{text}"
         );
         let back: History = serde_json::from_str(&text).expect("the history decodes");

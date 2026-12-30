@@ -423,7 +423,9 @@ pub fn system_changes(outputs: &[Output]) -> usize {
 pub fn key_values(profile: &serde_json::Value) -> serde_json::Value {
     let mut key = profile.clone();
     let object = key.as_object_mut().expect("a profile is an object");
-    for volatile in ["devices", "stable_ms", "evidence"] {
+    // The change counter moves with every publication, the devices with every
+    // reading of them.
+    for volatile in ["devices", "stable_ms", "evidence", "revision"] {
         object.remove(volatile);
     }
     let identity = object.get_mut("identity").expect("identity").as_object_mut().expect("an object");
@@ -445,6 +447,11 @@ pub fn key_values(profile: &serde_json::Value) -> serde_json::Value {
 /// published as the word `unknown`, not as `null`.
 pub fn axis<'a>(profile: &'a serde_json::Value, axis: &str) -> &'a serde_json::Value {
     &profile["axes"][axis]["value"]
+}
+
+/// The change counter a profile or a system state carries.
+pub fn revision(document: &serde_json::Value) -> u64 {
+    document["revision"].as_u64().expect("a change counter")
 }
 
 /// The word a profile publishes for an axis without a value.

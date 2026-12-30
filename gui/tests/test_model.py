@@ -9,7 +9,7 @@ import unittest
 from kleinia_workloads import model
 
 PROFILE = {
-    "schema": 2,
+    "schema": 3,
     "unit": "user-1000/wident-s2-build.scope",
     "identity": {
         "launch": "session",
@@ -62,7 +62,7 @@ PROFILE = {
 }
 
 SYSTEM = {
-    "schema": 2,
+    "schema": 3,
     "dominant": {"scenario": "build", "unit": "user-1000/x.scope", "stable_ms": 4000},
     "focus": "user-1000/x.scope",
     "subjects": 3,
@@ -87,7 +87,7 @@ SYSTEM = {
 }
 
 HISTORY = {
-    "schema": 2,
+    "schema": 3,
     "window_ms": 3_600_000,
     "now_ms": 1_766_931_600_000,
     "truncated": False,
@@ -127,7 +127,7 @@ HISTORY = {
 class ProfileTest(unittest.TestCase):
     def test_real_profile_parses(self):
         profile = model.parse_profile(json.dumps(PROFILE))
-        self.assertEqual(profile.schema, 2)
+        self.assertEqual(profile.schema, 3)
         self.assertEqual(profile.unit, "user-1000/wident-s2-build.scope")
         self.assertEqual(profile.identity.exe, ("/usr/lib/rust-1.97/bin/cargo",))
         self.assertEqual(profile.identity.exe_count, 1)
